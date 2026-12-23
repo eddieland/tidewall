@@ -67,7 +67,9 @@ next phase starts.
 - D6 Root CI lints this folder with cutaway's strict TypeScript rules. The prototype does not chase that gate (it is a
   different project and must not edit root config); the draft PR may show red. Formatting follows the root oxfmt config
   where cheap.
-- D7 The 07:00 UTC stop was lifted by the owner mid-run; work proceeds phase by phase.
+- D7 Stop time (owner, restated mid-run): after 06:45 UTC on Dec 23 no new work or agents start; push, leave the PR
+  clear, summarise by 07:15 UTC. The target by then is one finished scene that runs (the Pillar Hall); the rest of the
+  journey becomes follow-up tasks.
 - D8 Captures are committed under `captures/` (small PNGs) so the PR and the morning summary can show them.
 - D9 The hero axis is the aisle at x = 7, not x = 0: with five pillar columns the center line is a row of pillars. The
   door, the first rain shaft, the plinth island and the Heart at (7, 9, -84) sit on it. Read `layout.heart.pos`.
@@ -184,10 +186,10 @@ ctx.api.post.setDebugView(name)
 `import.meta.glob`; each exports `register(ctx, add)` and calls `add(name, material)`. `ctx.api.materials.get(name)`
 returns the material, or a neutral grey surface for an unknown name, never undefined. Names: `concrete`, `concrete-wet`,
 `concrete-board`, `concrete-floor`, `metal-painted`, `metal-rust`, `metal-galv`, `grating`, `hazard`, `glass`, `rubber`,
-`wood`, `lamp-sodium`, `lamp-cyan`, `lamp-tube`, `lamp-tube-flicker`, `lamp-red`, `lamp-beacon`, `sign`. `src/world/materials/bake.js`
-exports `bakeTile(ctx, name, size, fn)`: bake a TSL function of uv into a mipmapped, repeating texture at load (cheaper
-and less aliased than per-pixel noise). Static world materials map in world space (triplanar on `positionWorld`); moving
-objects pass `space: 'local'` in the spec.
+`wood`, `lamp-sodium`, `lamp-cyan`, `lamp-tube`, `lamp-tube-flicker`, `lamp-red`, `lamp-beacon`, `sign`.
+`src/world/materials/bake.js` exports `bakeTile(ctx, name, size, fn)`: bake a TSL function of uv into a mipmapped,
+repeating texture at load (cheaper and less aliased than per-pixel noise). Static world materials map in world space
+(triplanar on `positionWorld`); moving objects pass `space: 'local'` in the spec.
 
 ### Kit (procedural geometry)
 
@@ -223,13 +225,13 @@ module you depend on is still being written by someone else; delete it when you 
 ### Light units and the storm direction
 
 Scene-linear, pre-exposure: a white diffuse surface 3 m from a sodium work lamp (layout intensity 1) reads about 1.0.
-Lamp lenses are emissive 20 to 60 so they bloom. Night sky seen through a grate is 0.02 to 0.1; a lightning flash
-lifts lit surfaces to 8 to 20 for a few frames. `ctx.u.exposure` = 1 is the hall's base exposure; post owns the curve.
-The light grid stores irradiance in these units.
+Lamp lenses are emissive 20 to 60 so they bloom. Night sky seen through a grate is 0.02 to 0.1; a lightning flash lifts
+lit surfaces to 8 to 20 for a few frames. `ctx.u.exposure` = 1 is the hall's base exposure; post owns the curve. The
+light grid stores irradiance in these units.
 
 `ctx.u.lightningDir` is the unit vector **toward** the storm light and is constant: normalize(0.22, 1.0, 0.16). The
-shadowed key light, the volumetric shafts under the grates and the rain all use it, so shafts, shadows and streaks
-line up. Storm glow is always on (dim blue); `ctx.u.lightning` (driven by `sky`) multiplies it up during a flash.
+shadowed key light, the volumetric shafts under the grates and the rain all use it, so shafts, shadows and streaks line
+up. Storm glow is always on (dim blue); `ctx.u.lightning` (driven by `sky`) multiplies it up during a flash.
 
 A failing tube uses material `lamp-tube-flicker`; per-instance variation in a material comes from a hash of
 `instanceIndex`.
