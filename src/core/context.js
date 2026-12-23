@@ -102,10 +102,10 @@ function createUniforms(layout) {
     const u = {
         time: uniform(0),
         lightning: uniform(0),
-        lightningDir: uniform(new THREE.Vector3(0.35, -0.85, 0.4).normalize()),
+        lightningDir: uniform(new THREE.Vector3(0.22, 1, 0.16).normalize()), // toward the storm light (NOTES.md)
         wetness: uniform(0.85),
         waterLevel: uniform(layout?.hall?.waterLevel ?? 0.55),
-        fogDensity: uniform(0.015),
+        fogDensity: uniform(0.006),
         exposure: uniform(1),
         surge: uniform(0),
         playerPos: uniform(new THREE.Vector3()),
