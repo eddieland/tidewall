@@ -33,89 +33,93 @@
 // at 48 bytes are 19 MB of storage buffers, 30k are 1.4 MB.
 
 export const TIERS = {
-    // RTX 5090 class on an OLED HDR monitor: native resolution, everything on.
-    ultra: {
-        name: 'ultra',
-        level: 2,
-        renderScale: 1.0, // fraction of the (capped) device pixel ratio the scene is rendered at
-        renderScaleMin: 0.6, // the automatic scaler stays inside [min, max]; see the reasoning above
-        renderScaleMax: 1.0,
-        targetFps: 60, // the scaler's budget is 1000 / targetFps ms (?fps= overrides)
-        maxPixelRatio: 2,
-        particles: 400_000, // GPU particle pool (rain, spray, sparks, debris)
-        fogSteps: 48, // volumetric raymarch steps per pixel
-        fogScale: 1.0, // resolution of the volumetric buffer relative to the scene
-        waterRes: 512, // compute water heightfield, cells per side
-        shadowMapSize: 4096,
-        ssgi: true,
-        ssr: true,
-        gtao: false, // SSGI already carries the ambient occlusion
-        traa: true,
-        planar: false, // planar water reflection pass; SSR covers it on this tier
-        lodBias: 1.5, // multiplies LOD switch distances: above 1 keeps detail longer
-        hdr: true, // ask for an extended-range canvas when the display reports HDR
-    },
-    // M1 MacBook class: integrated but capable.
-    high: {
-        name: 'high',
-        level: 1,
-        renderScale: 0.7,
-        renderScaleMin: 0.5,
-        renderScaleMax: 1.0,
-        targetFps: 60,
-        maxPixelRatio: 2,
-        particles: 120_000,
-        fogSteps: 24,
-        fogScale: 0.5,
-        waterRes: 256,
-        shadowMapSize: 2048,
-        ssgi: false,
-        ssr: false,
-        gtao: true,
-        traa: true,
-        planar: true,
-        lodBias: 1.0,
-        hdr: false,
-    },
-    // Everything else, and always the WebGL 2 backend: still has to look good.
-    low: {
-        name: 'low',
-        level: 0,
-        renderScale: 0.55,
-        renderScaleMin: 0.4,
-        renderScaleMax: 0.85,
-        targetFps: 60,
-        maxPixelRatio: 1.5,
-        particles: 30_000,
-        fogSteps: 8,
-        fogScale: 0.5,
-        waterRes: 128,
-        shadowMapSize: 1024,
-        ssgi: false,
-        ssr: false,
-        gtao: false,
-        traa: false,
-        planar: false,
-        lodBias: 0.6,
-        hdr: false,
-    },
-}
+  // RTX 5090 class on an OLED HDR monitor: native resolution, everything on.
+  ultra: {
+    name: "ultra",
+    level: 2,
+    renderScale: 1.0, // fraction of the (capped) device pixel ratio the scene is rendered at
+    renderScaleMin: 0.6, // the automatic scaler stays inside [min, max]; see the reasoning above
+    renderScaleMax: 1.0,
+    targetFps: 60, // the scaler's budget is 1000 / targetFps ms (?fps= overrides)
+    maxPixelRatio: 2,
+    particles: 400_000, // GPU particle pool (rain, spray, sparks, debris)
+    fogSteps: 48, // volumetric raymarch steps per pixel
+    fogScale: 1.0, // resolution of the volumetric buffer relative to the scene
+    waterRes: 512, // compute water heightfield, cells per side
+    shadowMapSize: 4096,
+    ssgi: true,
+    ssr: true,
+    gtao: false, // SSGI already carries the ambient occlusion
+    traa: true,
+    planar: false, // planar water reflection pass; SSR covers it on this tier
+    lodBias: 1.5, // multiplies LOD switch distances: above 1 keeps detail longer
+    hdr: true, // ask for an extended-range canvas when the display reports HDR
+  },
+  // M1 MacBook class: integrated but capable.
+  high: {
+    name: "high",
+    level: 1,
+    renderScale: 0.7,
+    renderScaleMin: 0.5,
+    renderScaleMax: 1.0,
+    targetFps: 60,
+    maxPixelRatio: 2,
+    particles: 120_000,
+    fogSteps: 24,
+    fogScale: 0.5,
+    waterRes: 256,
+    shadowMapSize: 2048,
+    ssgi: false,
+    ssr: false,
+    gtao: true,
+    traa: true,
+    planar: true,
+    lodBias: 1.0,
+    hdr: false,
+  },
+  // Everything else, and always the WebGL 2 backend: still has to look good.
+  low: {
+    name: "low",
+    level: 0,
+    renderScale: 0.55,
+    renderScaleMin: 0.4,
+    renderScaleMax: 0.85,
+    targetFps: 60,
+    maxPixelRatio: 1.5,
+    particles: 30_000,
+    fogSteps: 8,
+    fogScale: 0.5,
+    waterRes: 128,
+    shadowMapSize: 1024,
+    ssgi: false,
+    ssr: false,
+    gtao: false,
+    traa: false,
+    planar: false,
+    lodBias: 0.6,
+    hdr: false,
+  },
+};
 
 /** Tier names from weakest to strongest; index = level. Keys 1, 2, 3 in the profiler reload with these. */
-export const TIER_ORDER = ['low', 'high', 'ultra']
+export const TIER_ORDER = ["low", "high", "ultra"];
 
-const SOFTWARE = /swiftshader|llvmpipe|lavapipe|softpipe|software|basic render|warp/i
-const MOBILE_GPU = /qualcomm|adreno|\barm\b|mali|imagination|powervr|samsung|xclipse|broadcom/i
+const SOFTWARE =
+  /swiftshader|llvmpipe|lavapipe|softpipe|software|basic render|warp/i;
+const MOBILE_GPU =
+  /qualcomm|adreno|\barm\b|mali|imagination|powervr|samsung|xclipse|broadcom/i;
 // NVIDIA generations (as the browser reports adapter.info.architecture, or as they appear in a description) that
 // ultra was not costed for: everything before the RTX 40 series. A GTX 1060 is closer to an M1 than to a 5090,
 // and Turing and Ampere span cards a tenth to a half of one; they start on high and may be promoted by hand.
-const NVIDIA_OLD = /fermi|kepler|maxwell|pascal|turing|ampere|\bgtx\b|\bgt ?\d|quadro [kmp]\d|\bmx\d/i
+const NVIDIA_OLD =
+  /fermi|kepler|maxwell|pascal|turing|ampere|\bgtx\b|\bgt ?\d|quadro [kmp]\d|\bmx\d/i;
 // The top of the recent NVIDIA ranges, when a description names the card: x070 and up from the 30 series on.
-const NVIDIA_FAST = /rtx ?(?:[3-9]0[7-9]0|a[456]000|[456]000 ada)/i
+const NVIDIA_FAST = /rtx ?(?:[3-9]0[7-9]0|a[456]000|[456]000 ada)/i;
 // AMD puts integrated and discrete parts under one vendor and architecture string; only a model name tells.
-const AMD_FAST = /rx ?(?:6[89]\d\d|7[7-9]\d\d|90[67]0)/i
+const AMD_FAST = /rx ?(?:6[89]\d\d|7[7-9]\d\d|90[67]0)/i;
 // Intel parts with their own memory, or the newest integrated ones (Meteor Lake on), which are about M1 class.
-const INTEL_CAPABLE = /\barc\b|xe2?-?[hl]pg|gen-?12hp|dg[12]|alchemist|battlemage|meteor|lunar/i
+const INTEL_CAPABLE =
+  /\barc\b|xe2?-?[hl]pg|gen-?12hp|dg[12]|alchemist|battlemage|meteor|lunar/i;
 
 /**
  * Pick a tier name from what is known about the machine. Pure, so it can be reasoned about and tested.
@@ -132,31 +136,44 @@ const INTEL_CAPABLE = /\barc\b|xe2?-?[hl]pg|gen-?12hp|dg[12]|alchemist|battlemag
  * @param {string | null} [facts.override] the ?tier= parameter
  * @returns {'ultra' | 'high' | 'low'}
  */
-export function pickTierName({ backend, adapter, mobile = false, override = null }) {
-    if (override && Object.hasOwn(TIERS, override)) return override
-    if (backend !== 'webgpu' || !adapter) return 'low'
+export function pickTierName({
+  backend,
+  adapter,
+  mobile = false,
+  override = null,
+}) {
+  if (override && Object.hasOwn(TIERS, override)) return override;
+  if (backend !== "webgpu" || !adapter) return "low";
 
-    const text = [adapter.vendor, adapter.architecture, adapter.device, adapter.description].join(' ').toLowerCase()
-    if (adapter.fallback || SOFTWARE.test(text)) return 'low'
-    if (mobile || MOBILE_GPU.test(text)) return 'low'
-    // Every Apple silicon Mac reports the same strings; the base M1 is the reference machine for high.
-    if (text.includes('apple')) return 'high'
-    if (text.includes('nvidia')) {
-        if (NVIDIA_FAST.test(text)) return 'ultra'
-        if (NVIDIA_OLD.test(text)) return 'high'
-        // Lovelace, or a generation newer than the browser's table (reported blank, as a 5090 is on a browser
-        // that predates it). The small cards of those ranges ship with 1080p and 1440p panels, where the pixel
-        // count falls about as fast as the GPU does; the scaler covers the rest.
-        return 'ultra'
-    }
-    // Radeon: an RX 7900 and a laptop APU are indistinguishable without a model name, so only a named fast card
-    // is ultra. A desktop card that lands on high gets full resolution from the scaler within seconds.
-    if (/\bamd\b|\bati\b|radeon/.test(text)) return AMD_FAST.test(text) ? 'ultra' : 'high'
-    // Intel: Arc and the newest integrated parts manage high; older integrated graphics (gen-9, gen-11, the low
-    // power gen-12) do not, and a blank architecture is more often old than new.
-    if (text.includes('intel')) return INTEL_CAPABLE.test(text) ? 'high' : 'low'
-    // Unknown or hidden vendor (some browsers blank it): the middle tier, then auto scaling.
-    return 'high'
+  const text = [
+    adapter.vendor,
+    adapter.architecture,
+    adapter.device,
+    adapter.description,
+  ]
+    .join(" ")
+    .toLowerCase();
+  if (adapter.fallback || SOFTWARE.test(text)) return "low";
+  if (mobile || MOBILE_GPU.test(text)) return "low";
+  // Every Apple silicon Mac reports the same strings; the base M1 is the reference machine for high.
+  if (text.includes("apple")) return "high";
+  if (text.includes("nvidia")) {
+    if (NVIDIA_FAST.test(text)) return "ultra";
+    if (NVIDIA_OLD.test(text)) return "high";
+    // Lovelace, or a generation newer than the browser's table (reported blank, as a 5090 is on a browser
+    // that predates it). The small cards of those ranges ship with 1080p and 1440p panels, where the pixel
+    // count falls about as fast as the GPU does; the scaler covers the rest.
+    return "ultra";
+  }
+  // Radeon: an RX 7900 and a laptop APU are indistinguishable without a model name, so only a named fast card
+  // is ultra. A desktop card that lands on high gets full resolution from the scaler within seconds.
+  if (/\bamd\b|\bati\b|radeon/.test(text))
+    return AMD_FAST.test(text) ? "ultra" : "high";
+  // Intel: Arc and the newest integrated parts manage high; older integrated graphics (gen-9, gen-11, the low
+  // power gen-12) do not, and a blank architecture is more often old than new.
+  if (text.includes("intel")) return INTEL_CAPABLE.test(text) ? "high" : "low";
+  // Unknown or hidden vendor (some browsers blank it): the middle tier, then auto scaling.
+  return "high";
 }
 
 /**
@@ -164,11 +181,14 @@ export function pickTierName({ backend, adapter, mobile = false, override = null
  * (modules may not mutate the table, and the auto scaler may tune the copy).
  */
 export function detectTier({ backend, adapter, params }) {
-    const override = params?.get('tier') ?? null
-    const ua = typeof navigator === 'undefined' ? '' : navigator.userAgent
-    const mobile = /android|iphone|ipad|mobile/i.test(ua)
-    const name = pickTierName({ backend, adapter, mobile, override })
-    return { ...TIERS[name], detected: override && override === name ? 'override' : 'auto' }
+  const override = params?.get("tier") ?? null;
+  const ua = typeof navigator === "undefined" ? "" : navigator.userAgent;
+  const mobile = /android|iphone|ipad|mobile/i.test(ua);
+  const name = pickTierName({ backend, adapter, mobile, override });
+  return {
+    ...TIERS[name],
+    detected: override && override === name ? "override" : "auto",
+  };
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -183,35 +203,35 @@ export function detectTier({ backend, adapter, params }) {
 // pumping. Only when the scale is on its floor for several seconds does the ladder cut a feature.
 
 export const SCALER = {
-    warmupS: 4, // pipelines compile on first use: the first seconds say nothing about steady cost
-    settleScaleS: 0.5, // after a scale change every render target is reallocated: ignore that hitch
-    settleStepS: 2, // after a ladder step a pass may rebuild or recompile
-    emaTauS: 0.4, // time constant of the frame-time average the decisions read
-    spikeFactor: 2.5, // a frame this many times the average is a spike (GC, a compile) and is left out...
-    spikeFrames: 3, // ...unless this many arrive in a row: then the load really changed
-    stallMs: 250, // one frame this long is a hidden tab or a debugger pause, not a frame
-    over: 1.12, // average / budget above this is a miss; vsync jitter and clock rounding live inside 12 %
-    under: 1.04, // below this the budget is held; between the two nothing moves (the dead band)
-    downAfterS: 0.5,
-    upAfterS: 5, // clean seconds before a raise, doubled after each raise that fails...
-    upAfterMaxS: 80, // ...up to this
-    upSurviveS: 12, // a raise that lasts this long was right: the wait goes back to upAfterS
-    upHeadroom: 0.85, // with GPU timing: raise only if the predicted work stays under this much of the budget
-    ladderAfterS: 3, // seconds over budget at the minimum scale before a feature is cut
-    gridStep: 0.05, // the scale moves on this grid, so targets are reallocated a bounded number of times
-    displayLimited: 0.6, // measured CPU and GPU work under this much of the budget: the display is the limit
-    limitedAfterS: 8, // seconds of "display limited" before it is tested, doubled after each confirmation...
-    limitedMaxS: 300, // ...up to this
-    probeS: 1.5, // how long the test holds the minimum scale
-    probeGain: 0.85, // frames this much shorter at the minimum scale: the GPU was the limit after all
-    cpuBound: 0.9, // CPU work alone above this much of the budget...
-    cpuShare: 0.7, // ...and this much of the frame: fewer pixels cannot help
-}
+  warmupS: 4, // pipelines compile on first use: the first seconds say nothing about steady cost
+  settleScaleS: 0.5, // after a scale change every render target is reallocated: ignore that hitch
+  settleStepS: 2, // after a ladder step a pass may rebuild or recompile
+  emaTauS: 0.4, // time constant of the frame-time average the decisions read
+  spikeFactor: 2.5, // a frame this many times the average is a spike (GC, a compile) and is left out...
+  spikeFrames: 3, // ...unless this many arrive in a row: then the load really changed
+  stallMs: 250, // one frame this long is a hidden tab or a debugger pause, not a frame
+  over: 1.12, // average / budget above this is a miss; vsync jitter and clock rounding live inside 12 %
+  under: 1.04, // below this the budget is held; between the two nothing moves (the dead band)
+  downAfterS: 0.5,
+  upAfterS: 5, // clean seconds before a raise, doubled after each raise that fails...
+  upAfterMaxS: 80, // ...up to this
+  upSurviveS: 12, // a raise that lasts this long was right: the wait goes back to upAfterS
+  upHeadroom: 0.85, // with GPU timing: raise only if the predicted work stays under this much of the budget
+  ladderAfterS: 3, // seconds over budget at the minimum scale before a feature is cut
+  gridStep: 0.05, // the scale moves on this grid, so targets are reallocated a bounded number of times
+  displayLimited: 0.6, // measured CPU and GPU work under this much of the budget: the display is the limit
+  limitedAfterS: 8, // seconds of "display limited" before it is tested, doubled after each confirmation...
+  limitedMaxS: 300, // ...up to this
+  probeS: 1.5, // how long the test holds the minimum scale
+  probeGain: 0.85, // frames this much shorter at the minimum scale: the GPU was the limit after all
+  cpuBound: 0.9, // CPU work alone above this much of the budget...
+  cpuShare: 0.7, // ...and this much of the frame: fewer pixels cannot help
+};
 
 /** What scalerStep did. STEP means state.step advanced: apply state.ladder[state.step - 1]. */
-export const SCALER_NONE = 0
-export const SCALER_SCALE = 1
-export const SCALER_STEP = 2
+export const SCALER_NONE = 0;
+export const SCALER_SCALE = 1;
+export const SCALER_STEP = 2;
 
 /**
  * The fixed order in which features are cut once the scale is on its floor: the most expensive screen-space
@@ -219,45 +239,53 @@ export const SCALER_STEP = 2
  * itself. Ids the profiler maps to actions; a step whose feature is absent is skipped there at no cost.
  */
 export function scalerLadder(tierName) {
-    const ladder = ['post:ssgi', 'post:ssr', 'post:gtao', 'fog:0.66', 'fog:0.5', 'post:halation', 'post:streak']
-    if (tierName === 'ultra') ladder.push('tier:high', 'tier:low')
-    else if (tierName === 'high') ladder.push('tier:low')
-    return ladder
+  const ladder = [
+    "post:ssgi",
+    "post:ssr",
+    "post:gtao",
+    "fog:0.66",
+    "fog:0.5",
+    "post:halation",
+    "post:streak",
+  ];
+  if (tierName === "ultra") ladder.push("tier:high", "tier:low");
+  else if (tierName === "high") ladder.push("tier:low");
+  return ladder;
 }
 
 /** Fresh scaler state for a tier (or any { scale, min, max, ladder }). Every field is a number or a string. */
 export function createScaler({ scale, min, max, ladder }) {
-    return {
-        scale,
-        min,
-        max,
-        ladder,
-        step: 0, // ladder steps taken so far
-        emaMs: 0, // smoothed frame time; 0 = not seeded
-        load: 0, // emaMs / budget of the last step
-        ageS: 0,
-        settleS: 0,
-        overS: 0,
-        okS: 0,
-        atMinS: 0,
-        spikes: 0,
-        stalls: 0,
-        upWaitS: SCALER.upAfterS,
-        sinceUpS: 0,
-        raised: false, // a raise is on probation
-        raisedFrom: 0, // the scale before that raise
-        trustGpu: true, // false once the GPU timer was caught under-reporting
-        limitedS: 0,
-        limitedWaitS: SCALER.limitedAfterS,
-        probing: false, // the display-limit test is running
-        probeS: 0,
-        probeFrom: 0,
-        probeMs: 0,
-        reason: 'warmup', // why the last step did what it did, for the overlay
-    }
+  return {
+    scale,
+    min,
+    max,
+    ladder,
+    step: 0, // ladder steps taken so far
+    emaMs: 0, // smoothed frame time; 0 = not seeded
+    load: 0, // emaMs / budget of the last step
+    ageS: 0,
+    settleS: 0,
+    overS: 0,
+    okS: 0,
+    atMinS: 0,
+    spikes: 0,
+    stalls: 0,
+    upWaitS: SCALER.upAfterS,
+    sinceUpS: 0,
+    raised: false, // a raise is on probation
+    raisedFrom: 0, // the scale before that raise
+    trustGpu: true, // false once the GPU timer was caught under-reporting
+    limitedS: 0,
+    limitedWaitS: SCALER.limitedAfterS,
+    probing: false, // the display-limit test is running
+    probeS: 0,
+    probeFrom: 0,
+    probeMs: 0,
+    reason: "warmup", // why the last step did what it did, for the overlay
+  };
 }
 
-const snap = (value) => Math.round(value * 100) / 100
+const snap = (value) => Math.round(value * 100) / 100;
 
 /**
  * Feed one frame. Mutates state, allocates nothing.
@@ -271,168 +299,183 @@ const snap = (value) => Math.round(value * 100) / 100
  * @returns {0 | 1 | 2} SCALER_NONE, SCALER_SCALE (state.scale changed) or SCALER_STEP (state.step advanced)
  */
 export function scalerStep(s, frameMs, budgetMs, cpuMs, gpuMs, hold) {
-    const K = SCALER
-    const stalled = frameMs > K.stallMs
-    // One very long frame is a pause (a hidden tab, a debugger). Several in a row are simply how slow this
-    // machine is, and it needs the scaler more than any other.
-    if (!stalled) s.stalls = 0
-    if (hold || !(frameMs > 0) || (stalled && ++s.stalls < K.spikeFrames)) {
-        // Whatever was being counted is stale after a pause.
-        s.overS = 0
-        s.okS = 0
-        s.atMinS = 0
-        s.spikes = 0
-        s.emaMs = 0
-        s.reason = hold ? 'hold' : 'stall'
-        return SCALER_NONE
-    }
-    const dtS = frameMs / 1000
-    s.ageS += dtS
-    if (s.ageS < K.warmupS) {
-        s.reason = 'warmup'
-        return SCALER_NONE
-    }
-    if (s.settleS > 0) {
-        s.settleS -= dtS
-        s.emaMs = 0
-        s.reason = 'settle'
-        return SCALER_NONE
-    }
-    s.sinceUpS += dtS
+  const K = SCALER;
+  const stalled = frameMs > K.stallMs;
+  // One very long frame is a pause (a hidden tab, a debugger). Several in a row are simply how slow this
+  // machine is, and it needs the scaler more than any other.
+  if (!stalled) s.stalls = 0;
+  if (hold || !(frameMs > 0) || (stalled && ++s.stalls < K.spikeFrames)) {
+    // Whatever was being counted is stale after a pause.
+    s.overS = 0;
+    s.okS = 0;
+    s.atMinS = 0;
+    s.spikes = 0;
+    s.emaMs = 0;
+    s.reason = hold ? "hold" : "stall";
+    return SCALER_NONE;
+  }
+  const dtS = frameMs / 1000;
+  s.ageS += dtS;
+  if (s.ageS < K.warmupS) {
+    s.reason = "warmup";
+    return SCALER_NONE;
+  }
+  if (s.settleS > 0) {
+    s.settleS -= dtS;
+    s.emaMs = 0;
+    s.reason = "settle";
+    return SCALER_NONE;
+  }
+  s.sinceUpS += dtS;
 
-    if (s.emaMs > 0 && frameMs > s.emaMs * K.spikeFactor && frameMs > budgetMs * K.over) {
-        if (++s.spikes < K.spikeFrames) {
-            s.reason = 'spike'
-            return SCALER_NONE
-        }
-    } else {
-        s.spikes = 0
+  if (
+    s.emaMs > 0 &&
+    frameMs > s.emaMs * K.spikeFactor &&
+    frameMs > budgetMs * K.over
+  ) {
+    if (++s.spikes < K.spikeFrames) {
+      s.reason = "spike";
+      return SCALER_NONE;
     }
-    if (s.emaMs <= 0) s.emaMs = frameMs
-    else s.emaMs += (frameMs - s.emaMs) * (1 - Math.exp(-dtS / K.emaTauS))
+  } else {
+    s.spikes = 0;
+  }
+  if (s.emaMs <= 0) s.emaMs = frameMs;
+  else s.emaMs += (frameMs - s.emaMs) * (1 - Math.exp(-dtS / K.emaTauS));
 
-    const load = s.emaMs / budgetMs
-    s.load = load
-    if (!s.trustGpu) gpuMs = -1
-    const workMs = Math.max(cpuMs, gpuMs)
-    // With GPU timing, long frames around little measured work mean the display (a 30 Hz cap in a low power
-    // mode, a throttled window) sets the pace: cutting quality would change nothing. Without it we cannot tell.
-    const displayLimited = gpuMs > 0.2 && workMs < budgetMs * K.displayLimited
+  const load = s.emaMs / budgetMs;
+  s.load = load;
+  if (!s.trustGpu) gpuMs = -1;
+  const workMs = Math.max(cpuMs, gpuMs);
+  // With GPU timing, long frames around little measured work mean the display (a 30 Hz cap in a low power
+  // mode, a throttled window) sets the pace: cutting quality would change nothing. Without it we cannot tell.
+  const displayLimited = gpuMs > 0.2 && workMs < budgetMs * K.displayLimited;
 
-    // ...and the GPU timer may be the one that is wrong (pass timestamps on a tile-based GPU can miss most of
-    // the work). So "display limited" is tested now and then: drop to the minimum scale for a moment. If the
-    // frames get shorter the timer lied and is ignored from then on; if not, the scale goes straight back and
-    // the next test waits twice as long.
-    if (s.probing) {
-        s.probeS += dtS
-        s.reason = 'testing the display limit'
-        if (s.probeS < K.probeS) return SCALER_NONE
-        s.probing = false
-        s.limitedS = 0
-        if (s.emaMs < s.probeMs * K.probeGain) {
-            s.trustGpu = false
-            s.reason = 'gpu timer ignored'
-            return SCALER_NONE
-        }
-        s.scale = s.probeFrom
-        s.limitedWaitS = Math.min(s.limitedWaitS * 2, K.limitedMaxS)
-        s.settleS = K.settleScaleS
-        s.reason = 'display limited'
-        return SCALER_SCALE
+  // ...and the GPU timer may be the one that is wrong (pass timestamps on a tile-based GPU can miss most of
+  // the work). So "display limited" is tested now and then: drop to the minimum scale for a moment. If the
+  // frames get shorter the timer lied and is ignored from then on; if not, the scale goes straight back and
+  // the next test waits twice as long.
+  if (s.probing) {
+    s.probeS += dtS;
+    s.reason = "testing the display limit";
+    if (s.probeS < K.probeS) return SCALER_NONE;
+    s.probing = false;
+    s.limitedS = 0;
+    if (s.emaMs < s.probeMs * K.probeGain) {
+      s.trustGpu = false;
+      s.reason = "gpu timer ignored";
+      return SCALER_NONE;
     }
-    if (displayLimited && load > K.over) {
-        s.limitedS += dtS
-        if (s.limitedS >= s.limitedWaitS && s.scale > s.min + 1e-6) {
-            s.probing = true
-            s.probeS = 0
-            s.probeFrom = s.scale
-            s.probeMs = s.emaMs
-            s.scale = s.min
-            s.raised = false
-            s.okS = 0
-            s.settleS = K.settleScaleS
-            s.reason = 'testing the display limit'
-            return SCALER_SCALE
-        }
-    } else {
-        s.limitedS = 0
+    s.scale = s.probeFrom;
+    s.limitedWaitS = Math.min(s.limitedWaitS * 2, K.limitedMaxS);
+    s.settleS = K.settleScaleS;
+    s.reason = "display limited";
+    return SCALER_SCALE;
+  }
+  if (displayLimited && load > K.over) {
+    s.limitedS += dtS;
+    if (s.limitedS >= s.limitedWaitS && s.scale > s.min + 1e-6) {
+      s.probing = true;
+      s.probeS = 0;
+      s.probeFrom = s.scale;
+      s.probeMs = s.emaMs;
+      s.scale = s.min;
+      s.raised = false;
+      s.okS = 0;
+      s.settleS = K.settleScaleS;
+      s.reason = "testing the display limit";
+      return SCALER_SCALE;
     }
+  } else {
+    s.limitedS = 0;
+  }
 
-    if (load > K.over && !displayLimited) {
-        s.okS = 0
-        // CPU bound only when the main thread both blows the budget and is most of the frame: on a software
-        // adapter it does the first while the rasterizer, which fewer pixels do relieve, takes far longer.
-        if (cpuMs > budgetMs * K.cpuBound && cpuMs > s.emaMs * K.cpuShare) {
-            s.overS = 0
-            s.atMinS = 0
-            s.reason = 'cpu bound'
-            return SCALER_NONE
-        }
-        s.overS += dtS
-        if (s.scale > s.min + 1e-6) {
-            s.atMinS = 0
-            s.reason = 'over'
-            const probing = s.raised && s.sinceUpS < K.upSurviveS
-            // A raise on probation is judged twice as fast: it is the likeliest cause of the miss.
-            if (s.overS < (probing ? K.downAfterS / 2 : K.downAfterS)) return SCALER_NONE
-            let next
-            if (probing) {
-                // The last raise did not hold: take exactly that step back and wait twice as long to retry.
-                next = s.raisedFrom
-                s.upWaitS = Math.min(s.upWaitS * 2, K.upAfterMaxS)
-            } else {
-                // Fill cost goes with scale squared, so aim a little under the budget and bound the step. Vsync
-                // rounds a frame that is 5 % late up to 100 % late; GPU time, when there is one, sizes it truly.
-                const sized = gpuMs > 0.2 ? Math.min(load, Math.max(workMs / budgetMs, 1.03)) : load
-                const factor = Math.min(0.95, Math.max(0.7, Math.sqrt(1 / sized) * 0.97))
-                next = Math.floor((s.scale * factor) / K.gridStep + 1e-6) * K.gridStep
-                if (next > s.scale - K.gridStep + 1e-6) next = s.scale - K.gridStep
-            }
-            s.raised = false
-            s.scale = Math.max(s.min, snap(next))
-            s.overS = 0
-            s.settleS = K.settleScaleS
-            s.reason = 'scale down'
-            return SCALER_SCALE
-        }
-        s.atMinS += dtS
-        s.reason = s.step < s.ladder.length ? 'over at min scale' : 'over, nothing left to cut'
-        if (s.atMinS < K.ladderAfterS || s.step >= s.ladder.length) return SCALER_NONE
-        s.step++
-        s.atMinS = 0
-        s.overS = 0
-        s.settleS = K.settleStepS
-        s.reason = 'ladder step'
-        return SCALER_STEP
+  if (load > K.over && !displayLimited) {
+    s.okS = 0;
+    // CPU bound only when the main thread both blows the budget and is most of the frame: on a software
+    // adapter it does the first while the rasterizer, which fewer pixels do relieve, takes far longer.
+    if (cpuMs > budgetMs * K.cpuBound && cpuMs > s.emaMs * K.cpuShare) {
+      s.overS = 0;
+      s.atMinS = 0;
+      s.reason = "cpu bound";
+      return SCALER_NONE;
     }
+    s.overS += dtS;
+    if (s.scale > s.min + 1e-6) {
+      s.atMinS = 0;
+      s.reason = "over";
+      const probing = s.raised && s.sinceUpS < K.upSurviveS;
+      // A raise on probation is judged twice as fast: it is the likeliest cause of the miss.
+      if (s.overS < (probing ? K.downAfterS / 2 : K.downAfterS))
+        return SCALER_NONE;
+      let next;
+      if (probing) {
+        // The last raise did not hold: take exactly that step back and wait twice as long to retry.
+        next = s.raisedFrom;
+        s.upWaitS = Math.min(s.upWaitS * 2, K.upAfterMaxS);
+      } else {
+        // Fill cost goes with scale squared, so aim a little under the budget and bound the step. Vsync
+        // rounds a frame that is 5 % late up to 100 % late; GPU time, when there is one, sizes it truly.
+        const sized =
+          gpuMs > 0.2
+            ? Math.min(load, Math.max(workMs / budgetMs, 1.03))
+            : load;
+        const factor = Math.min(
+          0.95,
+          Math.max(0.7, Math.sqrt(1 / sized) * 0.97),
+        );
+        next = Math.floor((s.scale * factor) / K.gridStep + 1e-6) * K.gridStep;
+        if (next > s.scale - K.gridStep + 1e-6) next = s.scale - K.gridStep;
+      }
+      s.raised = false;
+      s.scale = Math.max(s.min, snap(next));
+      s.overS = 0;
+      s.settleS = K.settleScaleS;
+      s.reason = "scale down";
+      return SCALER_SCALE;
+    }
+    s.atMinS += dtS;
+    s.reason =
+      s.step < s.ladder.length
+        ? "over at min scale"
+        : "over, nothing left to cut";
+    if (s.atMinS < K.ladderAfterS || s.step >= s.ladder.length)
+      return SCALER_NONE;
+    s.step++;
+    s.atMinS = 0;
+    s.overS = 0;
+    s.settleS = K.settleStepS;
+    s.reason = "ladder step";
+    return SCALER_STEP;
+  }
 
-    s.overS = 0
-    s.atMinS = 0
-    if (load > K.under && !displayLimited) {
-        s.okS = 0
-        s.reason = 'hold (dead band)'
-        return SCALER_NONE
-    }
-    s.okS += dtS
-    s.reason = displayLimited && load > K.under ? 'display limited' : 'ok'
-    if (s.raised && s.sinceUpS >= K.upSurviveS) {
-        s.raised = false
-        s.upWaitS = K.upAfterS
-    }
-    if (s.scale > s.max - 1e-6 || s.okS < s.upWaitS) return SCALER_NONE
-    const next = Math.min(s.max, snap(s.scale + K.gridStep))
-    const ratio = next / s.scale
-    s.okS = 0
-    // Vsync hides headroom in the frame time; the GPU time shows it. Without GPU timing the raise is a probe.
-    if (gpuMs > 0.2 && workMs * ratio * ratio > budgetMs * K.upHeadroom) {
-        s.reason = 'ok (no headroom to raise)'
-        return SCALER_NONE
-    }
-    s.raisedFrom = s.scale
-    s.scale = next
-    s.raised = true
-    s.sinceUpS = 0
-    s.settleS = K.settleScaleS
-    s.reason = 'scale up'
-    return SCALER_SCALE
+  s.overS = 0;
+  s.atMinS = 0;
+  if (load > K.under && !displayLimited) {
+    s.okS = 0;
+    s.reason = "hold (dead band)";
+    return SCALER_NONE;
+  }
+  s.okS += dtS;
+  s.reason = displayLimited && load > K.under ? "display limited" : "ok";
+  if (s.raised && s.sinceUpS >= K.upSurviveS) {
+    s.raised = false;
+    s.upWaitS = K.upAfterS;
+  }
+  if (s.scale > s.max - 1e-6 || s.okS < s.upWaitS) return SCALER_NONE;
+  const next = Math.min(s.max, snap(s.scale + K.gridStep));
+  const ratio = next / s.scale;
+  s.okS = 0;
+  // Vsync hides headroom in the frame time; the GPU time shows it. Without GPU timing the raise is a probe.
+  if (gpuMs > 0.2 && workMs * ratio * ratio > budgetMs * K.upHeadroom) {
+    s.reason = "ok (no headroom to raise)";
+    return SCALER_NONE;
+  }
+  s.raisedFrom = s.scale;
+  s.scale = next;
+  s.raised = true;
+  s.sinceUpS = 0;
+  s.settleS = K.settleScaleS;
+  s.reason = "scale up";
+  return SCALER_SCALE;
 }
