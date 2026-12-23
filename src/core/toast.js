@@ -77,9 +77,14 @@ export function bootStatus(text) {
 
 const SLOW_STEP_MS = 15000
 let slowTimer = 0
+let stepCount = 0
+
+/** How many boot steps have started, so core/resume.js can tell a moving boot from a stalled one. */
+export const bootStepCount = () => stepCount
 
 /** The plain-words progress on the boot overlay. A step that lasts SLOW_STEP_MS brings up the "taking longer" line. */
 export function bootStep(text, done, total) {
+    stepCount++
     if (typeof document === 'undefined') return
     const step = document.getElementById('boot-step')
     const bar = document.querySelector('#boot-bar i')

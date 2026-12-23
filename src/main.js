@@ -12,6 +12,7 @@ import * as THREE from 'three/webgpu'
 
 import { createContext, createHealth, loadLayout, readVec3 } from './core/context.js'
 import { createFeatures } from './core/features.js'
+import { bootSucceeded, reloadStalledBoot } from './core/resume.js'
 import { detectTier } from './core/tiers.js'
 import { bootStatus, bootStep, createToaster, hideBoot, nextPaint, showFatal } from './core/toast.js'
 import { createRenderGuard, createRenderer, displayIsHdr, probeAdapter } from './render/renderer.js'
@@ -38,6 +39,7 @@ boot().catch((error) => {
 async function boot() {
     const health = createHealth()
     const toast = createToaster({ health })
+    if (!capture) reloadStalledBoot(health)
 
     // The tier decides whether to ask for an HDR canvas, and that is a renderer constructor option: probe first.
     bootStatus('Station 9 · finding a GPU')
@@ -200,6 +202,7 @@ async function boot() {
         if (rendered === 1) {
             window.__booted = true
             hideBoot()
+            bootSucceeded()
         }
         // Same task as the render: the WebGPU canvas still holds this frame.
         if (capture && rendered === captureFrames) finishCapture(measureLuma(renderer.domElement))
