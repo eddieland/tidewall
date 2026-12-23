@@ -89,7 +89,7 @@ function createState(ctx) {
     return {
         ctx,
         u,
-        gpu: ctx.backend === 'webgpu' && ctx.caps?.compute === true,
+        gpu: ctx.backend === 'webgpu' && ctx.caps?.compute === true && ctx.tier?.cull !== 'cpu',
         gpuFailed: false,
         batches: [],
         kernels: [], // every GPU batch's kernels in order: one renderer.compute() call a frame

@@ -1,9 +1,10 @@
 // Boot: params -> adapter probe -> renderer -> tier -> ctx -> features -> loop.
 //
 // URL parameters the skeleton reads:
-//   backend=webgl        force the WebGL 2 backend          tier=ultra|high|low   override tier detection
+//   backend=webgl        force the WebGL 2 backend          tier=ultra|high|low|phone   override tier detection
 //   only=a,b / off=a,b   feature filters (core/features.js)  hdr=0|1              force the HDR canvas off or on
 //   scale=0.5            override ctx.renderScale            timestamps=0         no GPU timestamp queries
+//   prepare=0            leave compiling the shaders to the first frame, instead of ahead of it with progress
 //   shot=name            start the camera at a shot from world/shots.js
 //   capture=1            capture mode: fixed 1/30 s step, time starts at the shot's t, camera pinned to the shot,
 //                        after frames=N (default 4) frames sets window.__captureReady and window.__stats
@@ -13,8 +14,8 @@ import * as THREE from 'three/webgpu'
 import { createContext, createHealth, loadLayout, readVec3 } from './core/context.js'
 import { createFeatures } from './core/features.js'
 import { createReport, describeError } from './core/report.js'
-import { detectTier } from './core/tiers.js'
-import { bootStatus, bootStep, createToaster, hideBoot, nextPaint, showFatal } from './core/toast.js'
+import { canvasPixelRatio, detectTier } from './core/tiers.js'
+import { bootProgress, bootStatus, bootStep, createToaster, hideBoot, nextPaint, showFatal } from './core/toast.js'
 import { createRenderGuard, createRenderer, displayIsHdr, probeAdapter } from './render/renderer.js'
 
 const MAX_DT = 1 / 20
@@ -22,6 +23,7 @@ const CAPTURE_DT = 1 / 30
 const BLANK_CHECK_FRAMES = [4, 90] // the first may still be compiling; reading back costs a stall, so only twice
 const BLANK_VARIANCE = 1e-9 // of luma in 0..1: grain and dither alone are above this
 const ALIVE_EVERY_FRAMES = 150
+const PREPARE_TIMEOUT_MS = 45_000
 const DEFAULT_SHOT = { name: 'default', pos: [0, 7, 80], look: [0, 6, 0], fov: 70, t: 0, note: 'skeleton default' }
 
 // From here on failures are ours to report (boot().catch below); index.html's last-resort handler stands down.
@@ -64,6 +66,7 @@ async function boot() {
         params,
         webgpu: adapter !== null,
         hdr,
+        timestamps: params.has('timestamps') ? params.get('timestamps') !== '0' : wanted.timestamps !== false,
         health,
         toast,
     })
@@ -95,6 +98,8 @@ async function boot() {
     if (Number.isFinite(scaleParam)) ctx.renderScale = scaleParam
     // A capture is judged at the size that was asked for, whatever the tier would scale it to.
     else if (capture) ctx.renderScale = 1
+    // The last visit may have run out of memory: start small and let the scaler find out what fits.
+    else if (deaths > 0 && tier.name === 'phone') ctx.renderScale = tier.renderScaleMin
 
     if (shot) applyShot(camera, shot)
     if (capture && shot) ctx.time.t = shot.t ?? 0
@@ -105,7 +110,7 @@ async function boot() {
         const height = Math.max(1, canvas.clientHeight || window.innerHeight)
         ctx.renderScale = Math.min(2, Math.max(0.25, ctx.renderScale))
         appliedScale = ctx.renderScale
-        const pixelRatio = Math.min(window.devicePixelRatio || 1, tier.maxPixelRatio) * appliedScale
+        const pixelRatio = canvasPixelRatio(tier, width, height) * appliedScale
         renderer.setPixelRatio(pixelRatio)
         renderer.setSize(width, height, false)
         camera.aspect = width / height
@@ -123,7 +128,15 @@ async function boot() {
     ctx.features = features
     await features.loadAll()
     ensureLight(ctx)
-    // The first frame compiles the scene's shaders and can hold the page for a while: say so before it starts.
+    // Compiling the scene's shaders is the longest wait on a new device. A driver may never finish one of them, and
+    // the first frame can do without, so this step has a limit. A capture stays as it was: frame by frame.
+    if (!capture && ctx.api.post?.prepare && params.get('prepare') !== '0') {
+        bootStep('Preparing the materials', 0, 1)
+        await nextPaint()
+        const limit = new Promise((resolve) => setTimeout(resolve, PREPARE_TIMEOUT_MS))
+        const show = (n, of) => bootProgress(`Preparing the materials: ${n} of ${of}`, n / of)
+        await Promise.race([limit, ctx.api.post.prepare(show)])
+    }
     bootStep('Last step: drawing the first frame', 1, 1)
     if (!capture) await nextPaint()
 
@@ -155,6 +168,7 @@ async function boot() {
                 ctx.renderFrame = plainRender
                 // Post had taken tone mapping over; give the plain path its default back.
                 renderer.toneMapping = THREE.ACESFilmicToneMapping
+                renderer.depth = true
                 renderer.outputColorSpace = THREE.SRGBColorSpace
                 guard.save()
             }

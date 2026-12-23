@@ -2,8 +2,8 @@
 //
 // Overlay (backquote or F3, or ?profiler=1): a frame-time graph of the last 240 frames with the budget line, CPU
 // and GPU milliseconds, draw calls and triangles, instance and particle counts, the render scale, the tier, the
-// backend, HDR, what the scaler is doing and the most expensive feature updates. While it is open, keys 1, 2, 3
-// reload the page on the low, high and ultra tier.
+// backend, HDR, what the scaler is doing and the most expensive feature updates. While it is open, keys 0, 1, 2,
+// 3 reload the page on the phone, low, high and ultra tier.
 //
 // Auto scaling: the decisions are the pure scalerStep() in core/tiers.js (tested in node); this file measures
 // the frame, feeds it, and applies the result: ctx.renderScale, then the ladder of feature cuts, then a soft tier
@@ -15,7 +15,7 @@
 //
 // URL: profiler=1 (open at boot), autoscale=0, fps=N (budget, default the tier's targetFps).
 
-import { createScaler, SCALER_STEP, scalerLadder, scalerStep, TIER_ORDER, TIERS } from '../core/tiers.js'
+import { createScaler, SCALER_STEP, scalerLadder, scalerStep, TIER_KEYS, TIER_ORDER, TIERS } from '../core/tiers.js'
 
 const GRAPH_FRAMES = 240
 const GRAPH_W = 240 // CSS pixels: one per frame
@@ -28,13 +28,14 @@ const HEADROOM_GPU = 0.3
 const HEADROOM_AFTER_S = 20
 const SMOOTH = 0.1 // weight of the newest frame in the displayed averages
 const COMMON_HZ = [24, 30, 48, 50, 60, 72, 75, 90, 100, 120, 144, 165, 180, 240, 360]
-const TIER_KEYS = { Digit1: 'low', Digit2: 'high', Digit3: 'ultra' }
 const STEP_LABELS = {
     'post:ssgi': 'screen-space GI off',
     'post:ssr': 'screen-space reflections off',
     'post:gtao': 'ambient occlusion off',
     'post:halation': 'halation off',
     'post:streak': 'lens streaks off',
+    'post:lite': 'lens streaks off, less bloom',
+    'post:bare': 'edge smoothing off',
     'fog:0.66': 'fog march at two thirds of its steps',
     'fog:0.5': 'fog march at half its steps',
 }
@@ -188,7 +189,7 @@ export const feature = {
             const uniform = ctx.api.volumetrics?.params?.steps
             if (!uniform || typeof uniform.value !== 'number') return false
             if (fogBaseSteps === 0) fogBaseSteps = uniform.value
-            const next = Math.max(6, Math.round(steps(fogBaseSteps)))
+            const next = Math.max(Math.min(6, tier.fogSteps - 2), Math.round(steps(fogBaseSteps)))
             if (next >= uniform.value) return false
             uniform.value = next
             return true
@@ -197,6 +198,11 @@ export const feature = {
             const [kind, arg] = id.split(':')
             if (kind === 'post') {
                 const post = ctx.api.post
+                if (arg === 'lite' || arg === 'bare') {
+                    if (typeof post?.setQuality !== 'function') return false
+                    post.setQuality(arg)
+                    return true
+                }
                 if (typeof post?.setEnabled !== 'function' || !post.parts?.includes?.(arg)) return false
                 post.setEnabled(arg, false)
                 return true
@@ -219,7 +225,7 @@ export const feature = {
                     live: true,
                     tier: { ...lower }, // a copy: the table itself is not for mutating
                 })
-                const key = TIER_ORDER.indexOf(lower.name) + 1
+                const key = TIER_KEYS.indexOf(lower.name)
                 ctx.toast(
                     `Still over the ${Math.round(targetFps)} fps budget on ${tier.name}: ` +
                         `open the profiler (\`) and press ${key} to reload on the ${lower.name} tier.`,
@@ -250,7 +256,7 @@ export const feature = {
 
         // --- The other direction: detection is conservative, so say when the tier above would fit. Only GPU time
         // can show that (vsync hides headroom in the frame time), and only a reload can apply it.
-        const above = TIERS[TIER_ORDER[tier.level + 1]]
+        const above = tier.name === 'phone' ? undefined : TIERS[TIER_ORDER[tier.level + 1]]
         let canPromote = auto && above !== undefined && tier.detected !== 'override' && ctx.backend === 'webgpu'
         let headroomS = 0
         function watchHeadroom(frameMs) {
@@ -395,7 +401,7 @@ export const feature = {
                 if (!event.repeat) show(!visible)
                 return
             }
-            const name = TIER_KEYS[event.code]
+            const name = event.code.startsWith('Digit') ? TIER_KEYS[event.code.slice(5)] : undefined
             // Only while the overlay is open, so the digits stay free for the game the rest of the time.
             if (!name || !visible || ctx.capture || event.repeat) return
             if (event.ctrlKey || event.metaKey || event.altKey) return

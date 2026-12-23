@@ -543,7 +543,7 @@ function updateFlicker(t, gain) {
 function bakeEnvironment(ctx) {
     if (!state.pmrem || state.envFailed) return
     try {
-        const options = { size: 256 }
+        const options = { size: 256 * (ctx.tier.textureScale ?? 1) }
         if (state.envTarget) options.renderTarget = state.envTarget
         const first = state.envTarget === null
         state.envTarget = state.pmrem.fromScene(state.envScene, 0, 0.1, 100, options)
