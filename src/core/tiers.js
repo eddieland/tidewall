@@ -29,8 +29,21 @@
 //          detail (hazard stripes, grating) turns to mush; ceiling 0.85 because without TRAA more pixels are the
 //          only anti-aliasing this tier has.
 //
+//   phone  An iPhone 15 (A16, 5 GPU cores, about 1.8 TFLOPS on paper and well under half of that in a warm hand),
+//          932x430 points in landscape. Budget 33 ms, because 30 steady frames beat 60 that melt after two minutes.
+//          The canvas is capped at 1.5 pixels a point (0.9 MP) and the scene at 0.8 of it (0.58 MP). Per pixel
+//          the opaque pass is about 2,500 scalar operations: 1.4 G. Fog at 0.4 of the scene, 6 steps of 500
+//          operations: 0.2 G. Grade, fog resolve and FXAA at canvas size: 0.5 G. Bloom and streaks: under 0.1 G. Sum
+//          2.2 G operations a frame, 9 to 13 ms at a sustained 0.2 G a millisecond, plus 2 to 4 ms for 450 k
+//          triangles and 15 passes. That leaves half of the budget for what was guessed wrong.
+//          A tile-based GPU pays for every pass that loads or stores a target, so there is no pass that reads
+//          the frame it is drawing (no refraction, no soft particles), targets carry depth only where it is used,
+//          the display-referred target is 8 bit, and culling runs in JavaScript: 3,000 sphere tests cost less than
+//          a compute pass in front of every frame, and culled instances never reach the vertex stage.
+//
 // Memory scales the same way: the 4096 shadow map is 64 MB of depth, 2048 is 16 MB, 1024 is 4 MB; 400k particles
-// at 48 bytes are 19 MB of storage buffers, 30k are 1.4 MB.
+// at 48 bytes are 19 MB of storage buffers, 30k are 1.4 MB. Safari reloads a page that uses too much without a word,
+// so the phone tier also shrinks some tiles and the sign atlas: about 55 MB on the GPU, 70 on low.
 
 export const TIERS = {
     // RTX 5090 class on an OLED HDR monitor: native resolution, everything on.
@@ -99,10 +112,49 @@ export const TIERS = {
         lodBias: 0.6,
         hdr: false,
     },
+    // Phones and tablets, on either backend: low's shaders on fewer pixels, for 30 frames a second. It shares level
+    // 0 with low, and a module that treats it differently reads one of the fields that only this tier has.
+    phone: {
+        name: 'phone',
+        level: 0,
+        renderScale: 0.8,
+        renderScaleMin: 0.45,
+        renderScaleMax: 0.8, // time to spare goes into more frames, not into pixels
+        targetFps: 30,
+        maxPixelRatio: 1.5,
+        maxPixels: 1_000_000, // canvas pixels, whatever the ratio says: a tablet has three phones' worth
+        particles: 10_000,
+        fogSteps: 6,
+        fogScale: 0.4,
+        waterRes: 96,
+        shadowMapSize: 1024,
+        ssgi: false,
+        ssr: false,
+        gtao: false,
+        traa: false,
+        planar: false,
+        lodBias: 0.45,
+        hdr: false,
+        cull: 'cpu', // instancing: cull in JavaScript on WebGPU too
+        gridVoxelM: 2, // light grid: under half the voxels of low's 1.5 m to trace and store
+        textureScale: 0.5, // tiles made in JavaScript, relative to low
+        clutterScale: 0.15,
+        bloomLevels: 4, // of the post chain's pyramid: two passes less than low
+        smallTargets: true, // 8-bit display target
+        timestamps: false, // timer queries split passes on a tile-based GPU, and Safari mostly has none
+    },
 }
 
-/** Tier names from weakest to strongest; index = level. Keys 1, 2, 3 in the profiler reload with these. */
+/** Tier names from weakest to strongest; index = level. */
 export const TIER_ORDER = ['low', 'high', 'ultra']
+/** Every tier someone may ask for, in the order the panels show them; index = the digit key that reloads with it. */
+export const TIER_KEYS = ['phone', ...TIER_ORDER]
+
+/** Device pixel ratio of the canvas on this tier, for a canvas of this many CSS pixels. */
+export function canvasPixelRatio(tier, width, height) {
+    const ratio = Math.min(globalThis.devicePixelRatio || 1, tier.maxPixelRatio ?? 2)
+    return tier.maxPixels ? Math.min(ratio, Math.sqrt(tier.maxPixels / Math.max(1, width * height))) : ratio
+}
 
 const SOFTWARE = /swiftshader|llvmpipe|lavapipe|softpipe|software|basic render|warp/i
 const MOBILE_GPU = /qualcomm|adreno|\barm\b|mali|imagination|powervr|samsung|xclipse|broadcom/i
@@ -128,17 +180,19 @@ const INTEL_CAPABLE = /\barc\b|xe2?-?[hl]pg|gen-?12hp|dg[12]|alchemist|battlemag
  * @param {object} facts
  * @param {'webgpu' | 'webgl2'} facts.backend
  * @param {{ vendor?: string, architecture?: string, description?: string, fallback?: boolean } | null} facts.adapter
- * @param {boolean} [facts.mobile] a phone or tablet user agent
+ * @param {boolean} [facts.phone] a phone or a tablet, by user agent or because a finger is its main pointer
  * @param {string | null} [facts.override] the ?tier= parameter
- * @returns {'ultra' | 'high' | 'low'}
+ * @returns {'ultra' | 'high' | 'low' | 'phone'}
  */
-export function pickTierName({ backend, adapter, mobile = false, override = null }) {
+export function pickTierName({ backend, adapter, phone = false, override = null }) {
     if (override && Object.hasOwn(TIERS, override)) return override
+    // Before the backend and the chip: Safari hides the chip's name, and the reasons hold for all of them.
+    if (phone) return 'phone'
     if (backend !== 'webgpu' || !adapter) return 'low'
 
     const text = [adapter.vendor, adapter.architecture, adapter.device, adapter.description].join(' ').toLowerCase()
     if (adapter.fallback || SOFTWARE.test(text)) return 'low'
-    if (mobile || MOBILE_GPU.test(text)) return 'low'
+    if (MOBILE_GPU.test(text)) return 'low'
     // Every Apple silicon Mac reports the same strings; the base M1 is the reference machine for high.
     if (text.includes('apple')) return 'high'
     if (text.includes('nvidia')) {
@@ -159,15 +213,23 @@ export function pickTierName({ backend, adapter, mobile = false, override = null
     return 'high'
 }
 
+/** A phone or tablet, by name, or by its main pointer where the name says nothing. */
+export function isPhone() {
+    if (typeof navigator === 'undefined') return false
+    if (/android|iphone|ipad|ipod|mobile/i.test(navigator.userAgent)) return true
+    // With a trackpad an iPad has a precise pointer, but no Macintosh has a touch screen.
+    if (/macintosh/i.test(navigator.userAgent) && navigator.maxTouchPoints > 1) return true
+    const coarse = typeof matchMedia === 'function' && matchMedia('(hover: none) and (pointer: coarse)').matches
+    return coarse && navigator.maxTouchPoints > 1
+}
+
 /**
  * The detection wrapper: reads ?tier=, the user agent and the adapter facts, returns a fresh copy of the tier
  * (modules may not mutate the table, and the auto scaler may tune the copy).
  */
 export function detectTier({ backend, adapter, params }) {
     const override = params?.get('tier') ?? null
-    const ua = typeof navigator === 'undefined' ? '' : navigator.userAgent
-    const mobile = /android|iphone|ipad|mobile/i.test(ua)
-    const name = pickTierName({ backend, adapter, mobile, override })
+    const name = pickTierName({ backend, adapter, phone: isPhone(), override })
     return { ...TIERS[name], detected: override && override === name ? 'override' : 'auto' }
 }
 
@@ -219,6 +281,8 @@ export const SCALER_STEP = 2
  * itself. Ids the profiler maps to actions; a step whose feature is absent is skipped there at no cost.
  */
 export function scalerLadder(tierName) {
+    // Few passes to begin with: the steps that count rebuild the post chain without some of them.
+    if (tierName === 'phone') return ['post:lite', 'fog:0.66', 'post:bare']
     const ladder = ['post:ssgi', 'post:ssr', 'post:gtao', 'fog:0.66', 'fog:0.5', 'post:halation', 'post:streak']
     if (tierName === 'ultra') ladder.push('tier:high', 'tier:low')
     else if (tierName === 'high') ladder.push('tier:low')

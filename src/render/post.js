@@ -66,7 +66,8 @@ import {
 } from 'three/tsl'
 import * as THREE from 'three/webgpu'
 
-import { createRenderGuard } from './renderer.js'
+import { canvasPixelRatio } from '../core/tiers.js'
+import { createRenderGuard, restoreCanvasDepth } from './renderer.js'
 
 export const DEBUG_VIEWS = ['final', 'no-post', 'normals', 'depth', 'bloom', 'volumetrics', 'streak', 'zones']
 const PARTS = [
@@ -184,6 +185,7 @@ export const feature = {
             aa: pickAa(ctx),
             aaOn: true,
             safe: false, // the minimal chain: scene -> exposure -> curve
+            quality: 'full', // or 'lite' or 'bare': see setQuality
             needNormals: tier.level >= 1, // AO, GI and SSR will read them next phase; low pays only in the debug view
             view: 'final',
             appliedScale: -1,
@@ -235,6 +237,8 @@ export const feature = {
             disposables.push(node)
             return node
         }
+        /** A pass of its own for this node. No depth: nobody reads it, and it is as large as the color. */
+        const target = (node, options) => keep(rtt(node, null, null, { depthBuffer: false, ...options }))
 
         /** Build one optional stage; a throw skips it and the chain carries on without. */
         function stage(name, build) {
@@ -262,7 +266,7 @@ export const feature = {
 
         function buildGraph() {
             const g = { fog: null, fogInBase: false, bloom: null, down: [], halo: null, streak: null, normalTex: null }
-            const aa = state.aaOn && !state.safe ? state.aa : 'none'
+            const aa = state.aaOn && !state.safe && state.quality !== 'bare' ? state.aa : 'none'
             g.aa = aa
             g.temporal = aa === 'traa' || aa === 'taau'
 
@@ -307,7 +311,7 @@ export const feature = {
                     let beauty = lit
                     if (g.fog) {
                         const composite = Fn(() => vec4(withFog(lit.sample(uv()).rgb, g.fog), 1))()
-                        beauty = keep(rtt(composite, null, null, { resolutionScale: ctx.renderScale }))
+                        beauty = target(composite, { resolutionScale: ctx.renderScale })
                         // Node names become WGSL identifiers (name_sampler) in a temporal pass: no hyphens.
                         beauty.name = 'postBeauty'
                         g.beautyRtt = beauty
@@ -337,7 +341,8 @@ export const feature = {
             const size = renderer.getDrawingBufferSize(new THREE.Vector2())
             const height = Math.max(size.y, 90)
             const firstScale = tier.level >= 1 ? 0.5 : 0.25 // low starts a level down: its scene is 0.55 already
-            const levels = Math.min(8, Math.max(3, Math.floor(Math.log2((height * firstScale) / 8)) + 1))
+            const most = state.quality === 'full' ? (tier.bloomLevels ?? 8) : 3
+            const levels = Math.min(most, Math.max(3, Math.floor(Math.log2((height * firstScale) / 8)) + 1))
             const scaleOf = (i) => firstScale * 0.5 ** i
             const levelAt = (scale) => Math.min(levels - 1, Math.max(0, Math.round(Math.log2(firstScale / scale))))
 
@@ -367,7 +372,7 @@ export const feature = {
                                       1,
                                   ),
                               )()
-                    const level = keep(rtt(node, null, null, { resolutionScale: scaleOf(i) }))
+                    const level = target(node, { resolutionScale: scaleOf(i) })
                     level.name = `postBloomDown${i}`
                     down.push(level)
                 }
@@ -384,7 +389,7 @@ export const feature = {
                         const tent = corners.add(sides).add(tap(0, 0).mul(4)).div(16)
                         return vec4(mix(sharp.sample(u).rgb, tent, P.bloomRadius), 1)
                     })()
-                    up = keep(rtt(node, null, null, { resolutionScale: scaleOf(i) }))
+                    up = target(node, { resolutionScale: scaleOf(i) })
                     up.name = `postBloomUp${i}`
                 }
                 g.down = down
@@ -429,7 +434,7 @@ export const feature = {
                     g.halo = { core: g.down[levelAt(0.25 * 0.5 ** k)], outer: g.down[levelAt(0.125 * 0.5 ** k)] }
                 })
             }
-            if (g.down.length > 0) {
+            if (g.down.length > 0 && state.quality === 'full') {
                 stage('streak', () => {
                     const scale = 0.25 * 0.5 ** k
                     const source = g.down[levelAt(scale)]
@@ -460,12 +465,12 @@ export const feature = {
                             return vec4(mix(sum, core, keepCore), 1)
                         })()
                     let streak = null
-                    const steps = [1 / 52, 3 / 52, 9 / 52]
+                    const steps = tier.smallTargets ? [1.5 / 52, 7 / 52] : [1 / 52, 3 / 52, 9 / 52]
                     for (let i = 0; i < steps.length; i++) {
                         const previous = streak
                         const sample = i === 0 ? bright : (coord) => previous.sample(coord).rgb
                         const node = blur(sample, P.streakWidth.mul(steps[i]), i === 0 ? 0 : 0.3)
-                        streak = keep(rtt(node, null, null, { resolutionScale: scale }))
+                        streak = target(node, { resolutionScale: scale })
                         streak.name = `postStreak${i}`
                     }
                     g.streak = streak
@@ -589,13 +594,24 @@ export const feature = {
             return vec4(0.05, 0.0, 0.08, 1)
         }
 
+        /** Triangular, one 8-bit step wide, per pixel: gradients in the fog must not band. */
+        const dither = (seed) =>
+            hash12(screenCoordinate.xy, U.grainSeed.add(seed))
+                .add(hash12(screenCoordinate.xy, U.grainSeed.add(seed + 0.18)))
+                .sub(1)
+                .div(255)
+
         /** FXAA where there is no temporal AA, then grain and dither: the last things before the canvas. */
         function finish(g, display) {
             if (state.safe) return display
             let shown = display
             if (g.aa === 'fxaa') {
                 const smoothed = stage('fxaa', () => {
-                    const buffer = keep(rtt(display))
+                    // Eight bits for an encoded picture: half the memory, and dithered here, where it is rounded.
+                    const small = tier.smallTargets && !hdr
+                    const buffer = small
+                        ? target(vec4(display.rgb.add(dither(0.17)), 1), { type: THREE.UnsignedByteType })
+                        : target(display)
                     buffer.name = 'postDisplay'
                     return keep(fxaa(buffer))
                 })
@@ -619,13 +635,7 @@ export const feature = {
                     .mul(body)
                     .mul(mix(float(1), float(0.35), smoothstep(0.3, 0.9, l)))
                 rgb.addAssign(noise.mul(weight).mul(U.grainAmount))
-                if (!hdr) {
-                    // Triangular dither, one 8-bit step wide, per pixel: gradients in the fog must not band.
-                    const d = hash12(screenCoordinate.xy, U.grainSeed.add(0.11))
-                        .add(hash12(screenCoordinate.xy, U.grainSeed.add(0.29)))
-                        .sub(1)
-                    rgb.addAssign(d.div(255))
-                }
+                if (!hdr) rgb.addAssign(dither(0.11))
                 return vec4(max(rgb, 0), 1)
             })()
         }
@@ -766,8 +776,50 @@ export const feature = {
 
         // ---- the canvas stays native; the scene pass carries the render scale ------------------------------
         function nativePixelRatio() {
-            const ratio = Math.min(window.devicePixelRatio || 1, tier.maxPixelRatio ?? 2)
+            const { canvas } = ctx
+            const ratio = canvasPixelRatio(
+                tier,
+                canvas.clientWidth || window.innerWidth,
+                canvas.clientHeight || window.innerHeight,
+            )
             if (renderer.getPixelRatio() !== ratio) renderer.setPixelRatio(ratio)
+        }
+
+        /**
+         * Compile what the scene pass draws, a few pipelines at a time, so that the page can say how far it is and
+         * the browser does not take it for dead. What this misses is compiled by the first frames, as ever.
+         */
+        async function prepare(job) {
+            const { scenePass } = graph
+            const guard = createRenderGuard(renderer)
+            guard.save()
+            try {
+                // As PassNode.compileAsync(), which takes no progress callback.
+                scenePass.renderTarget.samples = 0
+                scenePass.renderTarget.texture.type = renderer.getOutputBufferType()
+                renderer.getDrawingBufferSize(bufferSize)
+                scenePass.setSize(bufferSize.x, bufferSize.y)
+                renderer.setRenderTarget(scenePass.renderTarget)
+                renderer.setMRT(scenePass.getMRT())
+                // compileAsync asks the renderer, not the target, whether there is depth, and a pipeline made for
+                // the wrong answer is made again in the first frame. It asks at once: the frames that may already
+                // run while we wait must find the flag as it was.
+                renderer.depth = true
+                const compiled = renderer.compileAsync(scene, camera, null, (event) =>
+                    job.onProgress(event.loaded, event.total),
+                )
+                renderer.depth = false
+                await compiled
+                renderer.setRenderTarget(null)
+                renderer.setMRT(null)
+            } catch (error) {
+                // Late, the state saved above is not ours to put back: frames have run since.
+                if (job.late) {
+                    renderer.setRenderTarget(null)
+                    renderer.setMRT(null)
+                } else guard.recover()
+                console.warn('[post] could not prepare the shaders ahead of time', error)
+            }
         }
 
         /**
@@ -811,13 +863,16 @@ export const feature = {
         }
 
         function restorePlain() {
+            restoreCanvasDepth(renderer)
             renderer.toneMapping = THREE.ACESFilmicToneMapping
             renderer.outputColorSpace = THREE.SRGBColorSpace
             ctx.events.off('resize', nativePixelRatio)
-            renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, tier.maxPixelRatio ?? 2) * ctx.renderScale)
+            nativePixelRatio()
+            renderer.setPixelRatio(renderer.getPixelRatio() * ctx.renderScale)
         }
 
         renderer.toneMapping = THREE.NoToneMapping
+        renderer.depth = false // the canvas gets one full-screen triangle; the plain path needs its depth back
         nativePixelRatio()
         ctx.events.on('resize', nativePixelRatio)
 
@@ -878,6 +933,16 @@ export const feature = {
                     build()
                 }
                 return enabled
+            },
+            prepare,
+            /**
+             * Fewer passes, for the scaler: 'lite' has no streak and three bloom levels, 'bare' no FXAA either. Unlike
+             * setEnabled, which only zeroes a term, this rebuilds the chain (a hitch) and the passes are gone.
+             */
+            setQuality(name) {
+                if (state.quality === name) return
+                state.quality = name
+                build()
             },
             /** Rebuild the whole graph (after a tier change, or when a feature that hooks in arrives late). */
             rebuild() {

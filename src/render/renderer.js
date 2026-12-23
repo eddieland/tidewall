@@ -53,7 +53,8 @@ export function displayIsHdr() {
 /**
  * @param {object} options
  * @param {HTMLCanvasElement} options.canvas
- * @param {URLSearchParams} options.params        ?backend=webgl forces WebGL 2, ?timestamps=0 turns GPU timing off
+ * @param {URLSearchParams} options.params        ?backend=webgl forces WebGL 2
+ * @param {boolean} options.timestamps            time the GPU's passes, where the backend can
  * @param {boolean} options.webgpu                false: skip WebGPU (the probe found no adapter it can use)
  * @param {boolean} options.hdr                   ask for an extended-range (rgba16float) canvas
  * @param {object} options.health                 see createHealth() in core/context.js
@@ -61,7 +62,7 @@ export function displayIsHdr() {
  * @returns {Promise<{ renderer: THREE.WebGPURenderer, canvas: HTMLCanvasElement, backend: 'webgpu' | 'webgl2',
  *     caps: { compute: boolean, timestamp: boolean, hdr: boolean, float32Filterable: boolean } }>}
  */
-export async function createRenderer({ canvas, params, webgpu = true, hdr, health, toast }) {
+export async function createRenderer({ canvas, params, webgpu = true, hdr, timestamps = true, health, toast }) {
     // Without a core adapter three would still ask for a "compatibility" one, which cannot run our compute passes.
     const forceWebGL = params.get('backend') === 'webgl' || !webgpu
     const attempts = []
@@ -81,7 +82,7 @@ export async function createRenderer({ canvas, params, webgpu = true, hdr, healt
                 alpha: false,
                 powerPreference: 'high-performance',
                 forceWebGL: attempt.webgl,
-                trackTimestamp: params.get('timestamps') !== '0',
+                trackTimestamp: timestamps,
                 outputType: attempt.hdr ? THREE.HalfFloatType : undefined,
             })
             await withTimeout(renderer.init(), INIT_TIMEOUT_MS, 'no answer from the graphics chip')
@@ -238,6 +239,15 @@ export function createRenderGuard(renderer) {
             THREE.RendererUtils.restoreRendererState(renderer, state)
         },
     }
+}
+
+/**
+ * Post draws the canvas without a depth buffer; whoever draws the scene on it again needs one. three keeps the
+ * canvas's render pass until its size changes, so setting the flag alone would miss the attachment and throw.
+ */
+export function restoreCanvasDepth(renderer) {
+    renderer.depth = true
+    renderer.backend.updateSize()
 }
 
 function replaceCanvas(old) {

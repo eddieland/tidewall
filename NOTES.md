@@ -141,7 +141,7 @@ A feature must tolerate any other feature being absent: read `ctx.api.x?.method(
 ctx.renderer, ctx.scene, ctx.camera     three objects; the camera is a PerspectiveCamera
 ctx.backend                             'webgpu' | 'webgl2'
 ctx.caps                                { compute, timestamp, hdr, float32Filterable }
-ctx.tier                                { name: 'ultra'|'high'|'low', level: 2|1|0, ...numbers } from core/tiers.js
+ctx.tier                                { name: 'ultra'|'high'|'low'|'phone', level: 2|1|0|0, ...numbers } from core/tiers.js
 ctx.params                              URLSearchParams
 ctx.time                                { t, dt, frame, scale, realDt } sim seconds; dt is 0 when photo mode pauses
 ctx.rng(seed)                           seeded generator: () => float in [0, 1)

@@ -204,6 +204,7 @@ const CONTROLS = [
 
 // In the profiler's key order (1 low, 2 high, 3 ultra), so the digits mean the same thing in both panels.
 const TIERS = [
+    ['phone', 'Phone', 'Held in a hand · 30 fps'],
     ['low', 'Low', 'Anything else'],
     ['high', 'High', 'Laptop GPU'],
     ['ultra', 'Ultra', 'RTX-class · HDR'],
@@ -405,7 +406,7 @@ function build(ctx) {
         el('h2', '', 'Quality tier'),
     )
     const tierButtons = TIERS.map(([name, label, note], i) => {
-        const button = el('button', `tw-btn${ctx.tier?.name === name ? ' tw-current' : ''}`, `${i + 1}  ${label}`)
+        const button = el('button', `tw-btn${ctx.tier?.name === name ? ' tw-current' : ''}`, `${i}  ${label}`)
         button.type = 'button'
         button.dataset.tier = name
         button.append(el('small', '', note))
@@ -727,8 +728,8 @@ export const feature = {
             else if (event.code === 'Escape') {
                 // With pointer lock the browser takes Escape and the lock-loss path below pauses instead.
                 if (!ctx.input?.locked) setPaused(s, !s.paused)
-            } else if (s.paused && (event.code === 'Digit1' || event.code === 'Digit2' || event.code === 'Digit3')) {
-                reloadWithTier(TIERS[Number(event.code.slice(5)) - 1][0])
+            } else if (s.paused && /^Digit[0-3]$/.test(event.code)) {
+                reloadWithTier(TIERS[Number(event.code.slice(5))][0])
             }
         })
         listen(window, 'keyup', (event) => {

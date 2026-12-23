@@ -43,6 +43,7 @@ function lcg(seed) {
  * @param {(tS: number) => boolean} [o.hold]
  * @param {number} [o.stepSavesMs]  pixel milliseconds (at scale 1) each ladder step removes
  * @param {number} [o.displayMs]    refresh interval of the display
+ * @param {number} [o.budgetMs]     what the tier aims for
  * @param {number} [o.cpuMs]
  */
 function run(o) {
@@ -55,6 +56,7 @@ function run(o) {
     })
     const random = lcg(7)
     const displayMs = o.displayMs ?? REFRESH_MS
+    const budgetMs = o.budgetMs ?? BUDGET_MS
     const log = {
         belowDefaultS: 0,
         scaleChanges: 0,
@@ -77,7 +79,7 @@ function run(o) {
         const cpuMs = o.cpuMs ?? Math.min(m.fixedMs, 4)
         const gpuMs = o.gpuTiming ? workMs * (o.gpuReports ?? 1) : -1
         const before = s.scale
-        const action = scalerStep(s, frameMs, BUDGET_MS, cpuMs, gpuMs, o.hold ? o.hold(tS) : false)
+        const action = scalerStep(s, frameMs, budgetMs, cpuMs, gpuMs, o.hold ? o.hold(tS) : false)
         if (action === SCALER_SCALE) {
             log.scaleChanges++
             if (s.scale > before) log.ups++
@@ -86,7 +88,7 @@ function run(o) {
         if (action === SCALER_STEP) log.steps.push({ tS, id: s.ladder[s.step - 1] })
         if (s.scale < tier.renderScale - 1e-9) log.belowDefaultS += frameMs / 1000
         if (action !== 0 && log.firstActionS < 0) log.firstActionS = tS
-        if (frameMs > BUDGET_MS * 1.12) {
+        if (frameMs > budgetMs * 1.12) {
             log.overS += frameMs / 1000
             if (tS > o.seconds / 2) log.lateOverS += frameMs / 1000
         }
@@ -289,6 +291,38 @@ test('one long pause (a hidden tab) on a steady 60: ignored', () => {
     assert.equal(r.scaleChanges, 0)
 })
 
+// ---- phones: a 30 fps budget and no GPU timing -------------------------------------------------------------------
+
+const PHONE = { tier: 'phone', budgetMs: 1000 / 30, gpuTiming: false }
+
+test('phone that holds 60 or 40 fps at full scale: left alone', () => {
+    for (const pixelMs of [14, 40]) {
+        const r = run({ ...PHONE, seconds: 60, machine: steady(4, pixelMs) })
+        assert.equal(r.scaleChanges, 0, `${pixelMs} ms`)
+        assert.deepEqual(r.steps, [])
+    }
+})
+
+test('phone in low power mode, a 30 Hz display: left alone', () => {
+    const r = run({ ...PHONE, seconds: 60, machine: steady(4, 20), displayMs: 1000 / 30 })
+    assert.equal(r.scaleChanges, 0)
+})
+
+test('phone that gets hot (work doubles after a minute): follows, holds 30, comes back once cool', () => {
+    const hot = (tS) => ({ fixedMs: 4, pixelMs: tS > 60 && tS < 180 ? 80 : 40 })
+    const r = run({ ...PHONE, seconds: 400, machine: hot })
+    assert.ok(r.downs >= 1, 'it came down')
+    assert.deepEqual(r.steps, [], 'without cutting a feature')
+    assert.ok(r.scale >= TIERS.phone.renderScale - 0.051, `back up to ${r.scale}`)
+})
+
+test('phone far too slow: the floor, then lighter post, then nothing to pump', () => {
+    const r = run({ ...PHONE, seconds: 90, machine: steady(20, 160), stepSavesMs: 10 })
+    assert.equal(r.scale, TIERS.phone.renderScaleMin)
+    assert.deepEqual(r.steps.map((step) => step.id), scalerLadder('phone'))
+    assert.equal(r.ups, 0)
+})
+
 test('tier table: bounds are coherent and budgets fall with the tier', () => {
     assert.deepEqual(TIER_ORDER, ['low', 'high', 'ultra'])
     TIER_ORDER.forEach((name, level) => {
@@ -323,7 +357,9 @@ test('detection is conservative', () => {
     assert.equal(pick({ vendor: 'amd', architecture: 'rdna-3' }), 'high')
     assert.equal(pick({ vendor: 'intel', architecture: 'gen-9' }), 'low')
     assert.equal(pick({ vendor: 'intel', architecture: 'gen-12hp' }), 'high')
-    assert.equal(pickTierName({ backend: 'webgpu', adapter: { vendor: 'apple' }, mobile: true }), 'low')
+    assert.equal(pickTierName({ backend: 'webgpu', adapter: { vendor: 'apple' }, phone: true }), 'phone')
+    assert.equal(pickTierName({ backend: 'webgl2', adapter: null, phone: true }), 'phone')
+    assert.equal(pickTierName({ backend: 'webgpu', adapter: null, phone: true, override: 'low' }), 'low')
     assert.equal(pickTierName({ backend: 'webgl2', adapter: null, override: 'ultra' }), 'ultra')
 })
 
