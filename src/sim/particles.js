@@ -82,12 +82,14 @@ const RAIN_FLASH = 6 // multiplies the glow at ctx.u.lightning = 1; tuned for po
 // flashGain 9 through some 6 m of 0.006 /m haze): above that a flash turns the rain into clipped popcorn.
 const RAIN_CAP = 0.6
 const RAIN_CAP_FLASH = 0.4 // added to the cap at ctx.u.lightning = 1
-const RAIN_EDGE_M = [0.12, 0.05] // soft edge of a rain column: base + per meter of fall, as the shaft's penumbra
+// Soft edge of a rain column: base + per meter of fall, matched to the shaft's penumbra in volumetrics.
+const RAIN_EDGE_M = [0.3, 0.12]
 // Mirrors of the fog's ground layer (volumetrics.js params.groundDensity, groundHeightM): rain is drawn after the
 // fog composite, so it has to dim itself by the same transmittance.
 const FOG_GROUND_DENSITY = 0.035
 const FOG_GROUND_HEIGHT_M = 2.5
-const RAIN_LAMP = 2.2 // how strongly rain picks up the light grid (lamps, searchlights)
+const RAIN_LAMP = 0.9 // how strongly rain picks up the light grid (lamps, searchlights)
+const RAIN_LAMP_FADE_M = [30, 70] // lamp-lit rain loses 60% over this range: a veil at distance, not glitter
 const STORM_COLOR = [0.62, 0.72, 0.84]
 const FALLBACK_AMBIENT = [0.035, 0.045, 0.06] // used only when the light grid is not loaded
 
@@ -534,7 +536,12 @@ export const feature = {
             const stormPower = uLightning.mul(RAIN_FLASH).add(1).mul(RAIN_GLOW).mul(scatter).mul(glint).mul(rainGain)
             const stormCap = uLightning.mul(RAIN_CAP_FLASH).add(RAIN_CAP)
             const storm = stormColor.mul(min(stormPower, stormCap))
-            const lamps = gridLight(rainCenter).mul(RAIN_LAMP * rainGain)
+            // Lamp-lit rain takes the storm ceiling, scaled as a whole color so the lamp's hue survives: uncapped,
+            // a streak a meter from a sodium lamp clips to white and the veil outshines the storm shaft.
+            const lampRaw = gridLight(rainCenter).mul(RAIN_LAMP * rainGain)
+            const lampPeak = max(max(lampRaw.x, lampRaw.y), max(lampRaw.z, 1e-4))
+            const lampFade = float(1).sub(smoothstep(RAIN_LAMP_FADE_M[0], RAIN_LAMP_FADE_M[1], dist).mul(0.6))
+            const lamps = lampRaw.mul(min(float(1), float(RAIN_CAP).div(lampPeak))).mul(lampFade)
             const light = varying(storm.add(lamps).mul(radianceK), 'vRainLight')
             const near = smoothstep(0.35, 1.6, dist)
             // Fog transmittance to the camera: the thin haze plus the ground layer, integrated over the height

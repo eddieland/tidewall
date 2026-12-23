@@ -615,7 +615,9 @@ export const feature = {
         })()
         const irradiance = vec3(grid.irradiance).toVar('waterIrradiance')
         const stormLight = vec3(0.55, 0.7, 1.0).mul(float(0.05).add(u.lightning.mul(9)))
-        const ambient = vec3(0.012, 0.019, 0.027).mul(u.lightning.mul(4).add(1))
+        // The flash reaches the water only under the openings (stormLight below); the ambient term barely moves, or
+        // the whole sheet goes pale gray and outshines the ceiling.
+        const ambient = vec3(0.012, 0.019, 0.027).mul(u.lightning.mul(1).add(1))
 
         let reflection
         let refl = null
@@ -651,7 +653,13 @@ export const feature = {
             const peak = max(max(raw.r, raw.g), max(raw.b, 1e-4))
             const capped = raw.mul(min(float(REFLECTION_MAX).div(peak), 1)) // hue kept
             // The planar pass has no fog in it (volumetrics live in post), so far reflections are faded here.
-            reflection = capped.mul(exp(viewDist.mul(u.fogDensity).mul(-1.5))).add(ambient.mul(0.5))
+            // Nor does it have the storm shafts, the brightest thing in frame: their mirror image is put back under
+            // the openings from the mask, with a small floor so an idle shaft still leaves a pale patch.
+            reflection = capped
+                .mul(exp(viewDist.mul(u.fogDensity).mul(-1.5)))
+                .add(ambient.mul(0.5))
+                .add(stormLight.mul(rainHere).mul(0.5))
+                .add(vec3(0.55, 0.7, 1.0).mul(rainHere).mul(0.06))
         } else {
             // No planar pass: reflect what the light grid knows about the hall a few meters along the ray.
             let bounce = vec3(0, 0, 0)
@@ -709,6 +717,9 @@ export const feature = {
                 sum.addAssign(lc.xyz.mul(lobe(toL.div(d), sharp)).mul(reach))
             })
             sum.mulAssign(planarScale > 0 ? 5 : 11)
+            // Looking down from a landing the lobes foreshorten and the streaks all but vanish: views steeper
+            // than about 8 degrees gain up to 2x. V.y is the downward sine of the view ray; wading views are flatter.
+            sum.mulAssign(mix(1, 2, smoothstep(0.12, 0.3, V.y)))
             sum.addAssign(irradiance.mul(lobe(normalize(vec3(grid.dir).add(vec3(0, 1e-3, 0))), 70)).mul(1.2))
             sum.addAssign(stormLight.mul(lobe(u.lightningDir, 260)).mul(rainHere).mul(2.2))
             return sum
