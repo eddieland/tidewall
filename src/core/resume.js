@@ -7,7 +7,7 @@
 /** How long the loading screen may stand still after the page comes back. */
 const STALL_MS = 6000
 const RELOADED_KEY = 'tidewall:reloaded-after-suspend'
-/** Kept in place of the step's name once the toast has named it. */
+/** Kept in place of the step's name once the page has named it. */
 const TOLD = '1'
 
 const words = (id) => document.getElementById(id)?.textContent ?? ''
@@ -18,10 +18,10 @@ const panelOpen = () => document.getElementById('fatal')?.classList.contains('on
 
 /**
  * @param {{ deviceLost: boolean }} health
- * @param {(text: string, level?: 'info' | 'warn' | 'error') => void} toast
+ * @param {{ note: (kind: string, text: string) => void }} report
  */
-export function reloadStalledBoot(health, toast) {
-    sayWhy(toast)
+export function reloadStalledBoot(health, report) {
+    sayWhy(report)
     let timer = 0
     let readBeforeLeaving = false
 
@@ -56,13 +56,17 @@ export function reloadStalledBoot(health, toast) {
     document.addEventListener('visibilitychange', onVisibility)
 }
 
-/** After the reload: say that it happened and where the loading had stopped. The toast is also a line in the report. */
-function sayWhy(toast) {
+/** After the reload: say that it happened, on the loading screen (it covers the toasts) and in the report. */
+function sayWhy(report) {
     try {
         const step = sessionStorage.getItem(RELOADED_KEY)
         if (!step || step === TOLD) return
         sessionStorage.setItem(RELOADED_KEY, TOLD)
-        toast(`Loading stopped at "${step}" while you were away, so it started again.`, 'warn')
+        report.note('resume', `loading stopped at "${step}" while the page was away; reloaded`)
+        const line = document.getElementById('boot-again')
+        if (!line) return
+        line.textContent = 'Loading had stopped while you were away, so it started again.'
+        line.hidden = false
     } catch {
         // No storage: nothing was reloaded either.
     }

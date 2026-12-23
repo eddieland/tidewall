@@ -44,7 +44,7 @@ boot().catch((error) => {
 async function boot() {
     const health = createHealth()
     const toast = createToaster({ health, report })
-    if (!capture) reloadStalledBoot(health, toast)
+    if (!capture) reloadStalledBoot(health, report)
 
     // The tier decides whether to ask for an HDR canvas, and that is a renderer constructor option: probe first.
     bootStatus('Station 9 · finding a GPU')

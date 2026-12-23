@@ -165,10 +165,15 @@ async function leave(name, { lost, stay = false }) {
         const seen = await t.page.evaluate(() => ({
             text: window.__report.text(),
             previous: window.__report.previous,
-            toasts: document.getElementById('toasts').textContent,
+            // What is on top there, not only what is in the page.
+            shown: (() => {
+                const line = document.getElementById('boot-again')
+                const { left, top, height } = line.getBoundingClientRect()
+                return document.elementFromPoint(left + 20, top + height / 2) === line && line.textContent
+            })(),
         }))
-        t.check(/Loading stopped at "Looking for/.test(seen.toasts), 'the reload is explained on the page')
-        t.check(/Loading stopped at "Looking for/.test(seen.text), 'and in the report')
+        t.check(/started again/.test(seen.shown), 'the reload is explained on the loading screen')
+        t.check(/loading stopped at "Looking for/.test(seen.text), 'and in the report')
         t.check(seen.previous === null, 'and is not a crash')
         await t.shot()
     }
