@@ -5,7 +5,7 @@
 //   ?only=world,shading   load only these ids        ?off=post,water   skip these ids
 //   ?dev=name             also load src/dev/name.js (a preview harness), just before post
 
-import { bootLine } from './toast.js'
+import { bootLine, bootStep, nextPaint } from './toast.js'
 
 // Init order. Earlier features publish the APIs later ones build on (instancing and shading before world; post
 // last so it sees every pass the others registered). The import() strings are literal so the bundler follows them.
@@ -32,6 +32,26 @@ const REGISTRY = [
     ['xray', () => import('../ui/xray.js')],
     ['post', () => import('../render/post.js')],
 ]
+
+/** What the boot overlay calls each step. An id without an entry shows as itself. */
+const STEP_NAMES = {
+    instancing: 'the drawing system',
+    shading: 'lighting',
+    materials: 'concrete and metal',
+    world: 'the pillar hall',
+    sky: 'the storm sky',
+    particles: 'rain and sparks',
+    volumetrics: 'fog and light beams',
+    weapon: 'the bolt gun',
+    enemies: 'the searchlight drones',
+    audio: 'sound',
+    hud: 'the on-screen display',
+    photomode: 'photo mode',
+    xray: 'the X-ray view',
+    post: 'image effects, tested on your graphics chip',
+}
+/** Init blocks the page, so between steps the boot overlay gets a paint, at most this often. */
+const PAINT_EVERY_MS = 50
 
 export const FEATURE_IDS = REGISTRY.map(([id]) => id)
 
@@ -169,7 +189,17 @@ export function createFeatures(ctx) {
             for (const unknown of [...(only ?? []), ...off].filter((id) => !byId.has(id))) {
                 ctx.toast(`Unknown feature id "${unknown}" in the URL`, 'warn')
             }
-            for (let i = 0; i < registry.length; i++) await loadOne(entries[i], registry[i][1])
+            let paintedMs = -Infinity
+            for (let i = 0; i < registry.length; i++) {
+                const { id } = entries[i]
+                bootStep(`Step ${i + 1} of ${registry.length}: ${STEP_NAMES[id] ?? id}`, i, registry.length)
+                // post is the step that waits longest on the GPU: its name must be on screen before it starts.
+                if (!ctx.capture && (id === 'post' || performance.now() - paintedMs > PAINT_EVERY_MS)) {
+                    await nextPaint()
+                    paintedMs = performance.now()
+                }
+                await loadOne(entries[i], registry[i][1])
+            }
         },
 
         /** Per frame, in init order. A feature that throws three times is switched off; the others carry on. */

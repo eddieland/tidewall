@@ -75,7 +75,36 @@ export function bootStatus(text) {
     if (el) el.textContent = text
 }
 
+const SLOW_STEP_MS = 15000
+let slowTimer = 0
+
+/** The plain-words progress on the boot overlay. A step that lasts SLOW_STEP_MS brings up the "taking longer" line. */
+export function bootStep(text, done, total) {
+    if (typeof document === 'undefined') return
+    const step = document.getElementById('boot-step')
+    const bar = document.querySelector('#boot-bar i')
+    const slow = document.getElementById('boot-slow')
+    if (step) step.textContent = text
+    if (bar) bar.style.width = `${Math.round((done / total) * 100)}%`
+    if (!slow) return
+    slow.hidden = true
+    clearTimeout(slowTimer)
+    slowTimer = setTimeout(() => (slow.hidden = false), SLOW_STEP_MS)
+}
+
+/** Resolves once the browser has had a chance to paint. The timeout is for hidden tabs, which get no frames. */
+export function nextPaint() {
+    return new Promise((resolve) => {
+        const fallback = setTimeout(resolve, 100)
+        requestAnimationFrame(() => {
+            clearTimeout(fallback)
+            setTimeout(resolve, 0)
+        })
+    })
+}
+
 export function hideBoot() {
+    clearTimeout(slowTimer)
     const el = typeof document === 'undefined' ? null : document.getElementById('boot')
     if (!el) return
     el.classList.add('done')

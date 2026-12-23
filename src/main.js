@@ -13,7 +13,7 @@ import * as THREE from 'three/webgpu'
 import { createContext, createHealth, loadLayout, readVec3 } from './core/context.js'
 import { createFeatures } from './core/features.js'
 import { detectTier } from './core/tiers.js'
-import { bootStatus, createToaster, hideBoot, showFatal } from './core/toast.js'
+import { bootStatus, bootStep, createToaster, hideBoot, nextPaint, showFatal } from './core/toast.js'
 import { createRenderGuard, createRenderer, displayIsHdr, probeAdapter } from './render/renderer.js'
 
 const MAX_DT = 1 / 20
@@ -41,6 +41,7 @@ async function boot() {
 
     // The tier decides whether to ask for an HDR canvas, and that is a renderer constructor option: probe first.
     bootStatus('Station 9 · finding a GPU')
+    bootStep('Looking for a graphics chip', 0, 1)
     const adapter = await probeAdapter()
     const wanted = detectTier({ backend: adapter ? 'webgpu' : 'webgl2', adapter, params })
     const hdr = params.get('hdr') === '1' || (params.get('hdr') !== '0' && wanted.hdr && displayIsHdr())
@@ -93,6 +94,9 @@ async function boot() {
     ctx.features = features
     await features.loadAll()
     ensureLight(ctx)
+    // The first frame compiles the scene's shaders and can hold the page for a while: say so before it starts.
+    bootStep('Last step: drawing the first frame', 1, 1)
+    if (!capture) await nextPaint()
 
     const guard = createRenderGuard(renderer)
     let renderError = null

@@ -124,7 +124,7 @@ const STYLE = `
 .tw-title-head { position: absolute; left: 2.6em; right: 2.6em; top: 2.1em; display: flex; justify-content: space-between; font-size: 0.72em; letter-spacing: 0.34em; color: var(--tw-dim); }
 .tw-title-block { position: absolute; left: 7vw; bottom: 21%; }
 .tw-title-name {
-    margin: 0 0 0 -0.04em; font-size: clamp(34px, 9.4vh, 150px); line-height: 1; font-weight: 700; letter-spacing: 0.3em;
+    margin: 0 0 0 -0.04em; font-size: clamp(26px, min(9.4vh, 8.6vw), 150px); line-height: 1; font-weight: 700; letter-spacing: 0.3em;
     color: var(--tw-ink); text-shadow: 0 0 0.5em rgba(95, 225, 255, 0.28);
     /* Stencil bridge: one cut through every letter. */
     -webkit-mask-image: linear-gradient(180deg, #000 0 45%, transparent 45% 50%, #000 50%);
@@ -132,6 +132,8 @@ const STYLE = `
 }
 .tw-title-sub { display: flex; align-items: center; gap: 1.1em; margin-top: 1.2em; font-size: 1.05em; letter-spacing: 0.34em; color: var(--tw-c); }
 .tw-title-sub::before { content: ''; width: 3.4em; height: 1px; background: var(--tw-amber); }
+.tw-title-touch { display: none; box-sizing: border-box; width: min(28em, 86vw); margin: 1.6em 0 0; white-space: normal; text-transform: none; letter-spacing: 0.04em; padding: 0.7em 0.9em; border-left: 3px solid var(--tw-amber); background: rgba(8, 16, 22, 0.78); line-height: 1.5; color: var(--tw-ink); }
+@media (hover: none) and (pointer: coarse) { .tw-title-touch { display: block; } }
 .tw-title-enter { position: absolute; left: 0; right: 0; bottom: 8.5%; text-align: center; font-size: 0.92em; letter-spacing: 0.5em; text-indent: 0.5em; color: var(--tw-ink); animation: tw-breathe 2.6s ease-in-out infinite; }
 .tw-title-enter::before, .tw-relock::before { content: '[ '; color: var(--tw-amber); }
 .tw-title-enter::after, .tw-relock::after { content: ' ]'; color: var(--tw-amber); }
@@ -433,6 +435,8 @@ function build(ctx) {
     block.append(el('h1', 'tw-title-name', 'Tidewall'), sub)
     const backendName = ctx.backend === 'webgpu' ? 'WebGPU' : 'WebGL 2'
     const footText = `${backendName} · ${ctx.tier?.name ?? 'auto'} tier${ctx.caps?.hdr ? ' · HDR' : ''} · H for controls`
+    // Shown on touch screens only (the style above): there are no touch controls.
+    block.append(el('p', 'tw-title-touch', 'Needs a computer with a keyboard and mouse. There are no touch controls.'))
     title.append(head, block, el('div', 'tw-title-enter', 'Click to enter'), el('div', 'tw-title-foot', footText))
 
     const relock = el('div', 'tw-relock tw-hide', 'Click to take control')
