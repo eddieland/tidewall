@@ -11,8 +11,10 @@
     "preview": "vite preview",
     "capture": "node tools/capture.mjs",
     "smoke": "node tools/smoke.mjs",
+    "phone": "node tools/phone.mjs",
     "check:audio": "node src/audio/check.mjs",
-    "verify": "npm run build && npm run check:audio"
+    "check:changelog": "node --test tools/changelog-test.mjs",
+    "verify": "npm run build && npm run check:audio && npm run check:changelog"
   },
   "dependencies": {
     "three": "0.187.0"

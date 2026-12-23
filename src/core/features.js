@@ -28,6 +28,7 @@ const REGISTRY = [
     ['audio', () => import('../audio/audio.js')],
     ['hud', () => import('../ui/hud.js')],
     ['profiler', () => import('../ui/profiler.js')],
+    ['diag', () => import('../ui/diag.js')],
     ['photomode', () => import('../ui/photomode.js')],
     ['xray', () => import('../ui/xray.js')],
     ['post', () => import('../render/post.js')],

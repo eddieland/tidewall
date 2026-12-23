@@ -1,16 +1,29 @@
 // Leaving the browser while the demo loads can strand it. The boot waits on the GPU in several places, and a phone
 // that suspends the page may never deliver the answer, or may take the GPU device away. Nothing can be resumed from
-// there, but a reload starts clean. So: when the page comes back and the boot does not move, reload it, once.
+// there, but a reload starts clean. So: when the page comes back and the loading screen does not move, reload it, once.
+//
+// The reload counts as leaving, not as a crash: core/report.js closes its crash memory on pagehide.
 
-import { bootStepCount } from './toast.js'
-
-/** How long the boot may stand still after the page comes back. */
+/** How long the loading screen may stand still after the page comes back. */
 const STALL_MS = 6000
 const RELOADED_KEY = 'tidewall:reloaded-after-suspend'
+/** Kept in place of the step's name once the toast has named it. */
+const TOLD = '1'
 
-/** @param {{ deviceLost: boolean }} health */
-export function reloadStalledBoot(health) {
+const words = (id) => document.getElementById(id)?.textContent ?? ''
+/** What the loading screen says it is doing. Every step, and every count inside one, changes these words. */
+const progress = () => `${words('boot-status')} / ${words('boot-step')}`
+/** The message panel is open: with a failure, or with a report to select and copy. */
+const panelOpen = () => document.getElementById('fatal')?.classList.contains('on') === true
+
+/**
+ * @param {{ deviceLost: boolean }} health
+ * @param {(text: string, level?: 'info' | 'warn' | 'error') => void} toast
+ */
+export function reloadStalledBoot(health, toast) {
+    sayWhy(toast)
     let timer = 0
+    let readBeforeLeaving = false
 
     function onVisibility() {
         clearTimeout(timer)
@@ -18,15 +31,22 @@ export function reloadStalledBoot(health) {
             document.removeEventListener('visibilitychange', onVisibility)
             return
         }
-        if (document.hidden) return
-        const before = bootStepCount()
+        if (document.hidden) {
+            readBeforeLeaving = panelOpen()
+            return
+        }
+        // It had already failed, with its reasons on screen, before anyone left. They may be back to copy them.
+        if (readBeforeLeaving) return
+        const before = progress()
         timer = setTimeout(() => {
-            if (window.__booted || (!health.deviceLost && bootStepCount() !== before)) return
+            if (window.__booted) return
+            const failed = health.deviceLost || Boolean(window.__fatal)
+            if (!failed && (panelOpen() || progress() !== before)) return
             // Once per tab until a boot succeeds: a device that stalls every time must not reload forever.
-            // Without storage there is no way to count, so leave the page alone (the "taking longer" line shows).
+            // Without storage there is no way to count, so leave the page alone (it says what to try by itself).
             try {
                 if (sessionStorage.getItem(RELOADED_KEY)) return
-                sessionStorage.setItem(RELOADED_KEY, '1')
+                sessionStorage.setItem(RELOADED_KEY, words('boot-step') || TOLD)
             } catch {
                 return
             }
@@ -34,6 +54,18 @@ export function reloadStalledBoot(health) {
         }, STALL_MS)
     }
     document.addEventListener('visibilitychange', onVisibility)
+}
+
+/** After the reload: say that it happened and where the loading had stopped. The toast is also a line in the report. */
+function sayWhy(toast) {
+    try {
+        const step = sessionStorage.getItem(RELOADED_KEY)
+        if (!step || step === TOLD) return
+        sessionStorage.setItem(RELOADED_KEY, TOLD)
+        toast(`Loading stopped at "${step}" while you were away, so it started again.`, 'warn')
+    } catch {
+        // No storage: nothing was reloaded either.
+    }
 }
 
 /** A boot succeeded: a later suspended load may reload again. */

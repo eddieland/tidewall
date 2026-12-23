@@ -100,7 +100,7 @@ src/world/                 layout.js, shots.js, kit.js, build.js, colliders.js, 
 src/sim/                   water.js, particles.js, destruct.js, cloth.js
 src/game/                  player.js, weapon.js, enemies.js, director.js, setpiece.js
 src/audio/                 audio.js
-src/ui/                    hud.js, profiler.js, photomode.js, xray.js
+src/ui/                    hud.js, stationlog.js, profiler.js, photomode.js, xray.js
 ```
 
 One owner per file per phase. Extend another owner's API by asking for it in your final report, not by editing their
