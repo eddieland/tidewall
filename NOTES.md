@@ -41,9 +41,9 @@ next phase starts.
 
 - [x] P0 Research and API scouting: `research/*.md`
 - [x] P1A Skeleton (boot, context, feature registry, capture tool) and level layout data
-- [ ] P1B Hero scene, the Pillar Hall: shading + light grid, materials, kit, world build, post, volumetrics, water,
+- [x] P1B Hero scene, the Pillar Hall: shading + light grid, materials, kit, world build, post, volumetrics, water,
       rain, sky and lightning, GPU instancing (12 agents)
-- [ ] P2-lite Game layer in the hall: player, weapon, Lamplighters, audio, HUD, photo mode + X-ray, profiler + auto
+- [x] P2-lite Game layer in the hall: player, weapon, Lamplighters, audio, HUD, photo mode + X-ray, profiler + auto
       scaling (7 agents, running beside P1B on disjoint files)
 - [ ] P1C Critic rounds on hall captures (composition, light, believability, artifacts), fixes by file owner
 - [ ] P5 Single-file build, README, private publish, follow-up list
@@ -279,6 +279,16 @@ shot at a time, and do not run more than one capture at once per agent (the mach
 | ultra | RTX 5090, OLED HDR             | native res, HDR out, SSGI + SSR + TRAA, 48 fog steps, 400k particles |
 | high  | M1 MacBook                     | 0.7 scale, GTAO, planar reflections, 24 fog steps at half res, 120k  |
 | low   | anything else, WebGL 2 backend | 0.55 scale, no screen-space GI, cheap fog, 30k particles, no compute |
+
+## Critic rounds
+
+Four critics per round (composition, light and color, believability, technical artifacts) score 640x360 captures from
+the software adapter, an art lead turns the findings into per-owner tasks, one fixer per module applies them.
+
+| Round | Captures           | Scores (min to max) | Main findings                                                       |
+| ----- | ------------------ | ------------------- | ------------------------------------------------------------------- |
+| 1     | `captures/round-1` | 3 to 7.5            | Lifted, tinted blacks; cyan flood at the entry; fog brighter than   |
+|       |                    |                     | surfaces; flash lights all the air; matte dry surfaces; flat shafts |
 
 ## Follow-ups
 

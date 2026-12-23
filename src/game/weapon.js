@@ -14,7 +14,7 @@
 //            their vectors are reused for every shot: a listener that keeps one must copy it.
 // Sound:     the audio feature plays 'shot', 'reload' and 'impact' from those events, so nothing here calls
 //            ctx.api.audio.play (it would sound twice). Water likewise turns a 'water' impact into its impulse.
-// Input:     left mouse (hold, 5 shots a second) and R, only while the pointer is locked.
+// Input:     left mouse (hold, 5 shots a second) and R, only while the pointer is locked (or with ?nolock=1).
 // The view-model is hidden in capture mode unless ?weapon=1, and whenever ctx.api.photomode.active is true.
 
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
@@ -846,6 +846,7 @@ export const feature = {
             markNext: 0,
             rng: ctx.rng(0xb017),
             wantModel,
+            noLock: ctx.params?.get?.('nolock') === '1',
             userVisible: true,
             enabled: true,
             ammo: CLIP,
@@ -901,7 +902,11 @@ export const feature = {
         if (!s) return
         const { input, camera } = ctx
         const photo = ctx.api.photomode?.active === true
-        const visible = s.enabled && s.wantModel && s.userVisible && !photo
+        // The title card is a clean plate: the gun comes up with the HUD on the click that enters the game.
+        // (A HUD that is absent or switched off has no title card to dismiss.)
+        const hud = ctx.api.hud
+        const entered = !hud || hud.entered !== false || hud.visible === false
+        const visible = s.enabled && s.wantModel && s.userVisible && !photo && entered
         s.holder.visible = visible
 
         // --- Trigger and reload -------------------------------------------------------------------------------
@@ -913,7 +918,9 @@ export const feature = {
         const remaining = s.cooldown - dt
         s.cooldownCarry = remaining <= 0 && s.cooldown > 0 ? remaining : 0
         s.cooldown = Math.max(0, remaining)
-        const live = s.enabled && !ctx.capture && !photo && input.locked
+        // ?nolock=1 (headless runs, an embedded frame) plays without pointer lock: the player looks by dragging,
+        // so the trigger must not wait for a lock that never comes. Not before the title card is dismissed.
+        const live = s.enabled && !ctx.capture && !photo && (input.locked || (s.noLock && entered))
         if (live) {
             if (input.pressed('KeyR')) startReload(ctx, s)
             if (input.button(0) && s.cooldown <= 0 && s.reloadT < 0) {

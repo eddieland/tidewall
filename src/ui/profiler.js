@@ -271,6 +271,7 @@ export const feature = {
         }
 
         // --- Overlay ----------------------------------------------------------------------------------------------
+        let besidePhotoPanel = false
         function show(on) {
             visible = on === true
             if (visible && !panel) panel = buildPanel(ctx.ui ?? document.body)
@@ -473,6 +474,12 @@ export const feature = {
                 stats.renderScale = ctx.renderScale
 
                 if (!visible) return
+                // The photo panel owns the top right corner while photo mode is on: stand to its left.
+                const photo = ctx.api.photomode?.active === true
+                if (photo !== besidePhotoPanel) {
+                    besidePhotoPanel = photo
+                    panel.root.style.right = photo ? 'calc(min(304px, 50% - 18px) + 22px)' : '10px'
+                }
                 drawGraph()
                 if (ctx.capture || nowMs - lastTextMs >= TEXT_EVERY_MS) {
                     lastTextMs = nowMs
