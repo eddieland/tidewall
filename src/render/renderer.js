@@ -13,7 +13,8 @@ import { showFatal } from '../core/toast.js'
 export async function probeAdapter() {
     if (typeof navigator === 'undefined' || !navigator.gpu) return null
     try {
-        const adapter = await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' })
+        const asked = navigator.gpu.requestAdapter({ powerPreference: 'high-performance' })
+        const adapter = await withTimeout(asked, PROBE_TIMEOUT_MS, 'the browser did not answer')
         if (!adapter) return null
         const info = adapter.info ?? {}
         return {
@@ -22,10 +23,26 @@ export async function probeAdapter() {
             device: info.device ?? '',
             description: info.description ?? '',
             fallback: adapter.isFallbackAdapter === true || info.isFallbackAdapter === true,
+            features: [...(adapter.features ?? [])].sort().join(' '),
+            maxTexture: adapter.limits?.maxTextureDimension2D ?? 0,
+            maxBufferMB: Math.round((adapter.limits?.maxBufferSize ?? 0) / 2 ** 20),
         }
-    } catch {
+    } catch (error) {
+        window.__report?.note('webgpu', `no adapter: ${error?.message ?? error}`)
         return null
     }
+}
+
+// A GPU process that hangs must not leave the page on "loading" for ever.
+const PROBE_TIMEOUT_MS = 8_000
+const INIT_TIMEOUT_MS = 20_000
+
+function withTimeout(promise, ms, text) {
+    let timer = 0
+    const late = new Promise((_, reject) => {
+        timer = setTimeout(() => reject(new Error(`${text} within ${ms / 1000} s`)), ms)
+    })
+    return Promise.race([promise, late]).finally(() => clearTimeout(timer))
 }
 
 /** True when the display and the browser can show values above SDR white. */
@@ -37,14 +54,16 @@ export function displayIsHdr() {
  * @param {object} options
  * @param {HTMLCanvasElement} options.canvas
  * @param {URLSearchParams} options.params        ?backend=webgl forces WebGL 2, ?timestamps=0 turns GPU timing off
+ * @param {boolean} options.webgpu                false: skip WebGPU (the probe found no adapter it can use)
  * @param {boolean} options.hdr                   ask for an extended-range (rgba16float) canvas
  * @param {object} options.health                 see createHealth() in core/context.js
  * @param {(text: string, level?: string) => void} options.toast
  * @returns {Promise<{ renderer: THREE.WebGPURenderer, canvas: HTMLCanvasElement, backend: 'webgpu' | 'webgl2',
  *     caps: { compute: boolean, timestamp: boolean, hdr: boolean, float32Filterable: boolean } }>}
  */
-export async function createRenderer({ canvas, params, hdr, health, toast }) {
-    const forceWebGL = params.get('backend') === 'webgl'
+export async function createRenderer({ canvas, params, webgpu = true, hdr, health, toast }) {
+    // Without a core adapter three would still ask for a "compatibility" one, which cannot run our compute passes.
+    const forceWebGL = params.get('backend') === 'webgl' || !webgpu
     const attempts = []
     if (!forceWebGL && hdr) attempts.push({ webgl: false, hdr: true })
     if (!forceWebGL) attempts.push({ webgl: false, hdr: false })
@@ -54,8 +73,9 @@ export async function createRenderer({ canvas, params, hdr, health, toast }) {
 
     const failures = []
     for (const attempt of attempts) {
+        let renderer = null
         try {
-            const renderer = new THREE.WebGPURenderer({
+            renderer = new THREE.WebGPURenderer({
                 canvas,
                 antialias: false, // post owns anti-aliasing; MSAA on the canvas would be paid for and thrown away
                 alpha: false,
@@ -64,11 +84,16 @@ export async function createRenderer({ canvas, params, hdr, health, toast }) {
                 trackTimestamp: params.get('timestamps') !== '0',
                 outputType: attempt.hdr ? THREE.HalfFloatType : undefined,
             })
-            await renderer.init()
+            await withTimeout(renderer.init(), INIT_TIMEOUT_MS, 'no answer from the graphics chip')
             return finish(renderer, canvas, attempt, health, toast)
         } catch (error) {
             const label = attempt.webgl ? 'WebGL 2' : attempt.hdr ? 'WebGPU (HDR)' : 'WebGPU'
-            failures.push(`${label}: ${error?.message ?? error}`)
+            // three trips over the missing context instead of saying that there is none.
+            const none = attempt.webgl && /getSupportedExtensions/.test(error?.message ?? '')
+            failures.push(`${label}: ${none ? 'the browser gives no WebGL 2 context' : (error?.message ?? error)}`)
+            window.__report?.note('backend', failures[failures.length - 1])
+            // It may never have got far enough to have anything to free.
+            void (async () => renderer?.dispose())().catch(() => {})
             // A canvas that has handed out one kind of context can never hand out another: start clean.
             canvas = replaceCanvas(canvas)
         }
@@ -116,9 +141,27 @@ function finish(renderer, canvas, attempt, health, toast) {
     const baseLost = renderer.onDeviceLost
     renderer.onDeviceLost = (info) => {
         baseLost.call(renderer, info) // marks the renderer lost so later render() calls are no-ops
+        if (health.deviceLost) return
         health.deviceLost = true
         report(`${info.api} device lost: ${info.message}`)
-        showFatal('The GPU device was lost. Reload the page to continue.', `${info.reason ?? ''} ${info.message}`)
+        showFatal(
+            'The browser took the graphics chip away from this page, so the picture has stopped.',
+            `${info.api}: ${info.message}${info.reason ? ` (${info.reason})` : ''}`,
+            {
+                title: 'The picture stopped',
+                advice:
+                    'Phones do this when memory runs short or after a long time in the background. "Try again" ' +
+                    'starts over. If it keeps happening, use the other graphics mode, and copy the report.',
+            },
+        )
+    }
+    if (isWebGPU) {
+        // three leaves out "destroyed", which it takes for our own doing. We never destroy a device that is in use.
+        void renderer.backend.device?.lost?.then((info) => {
+            if (info.reason === 'destroyed') {
+                renderer.onDeviceLost({ api: 'WebGPU', message: info.message || 'destroyed', reason: info.reason })
+            }
+        })
     }
 
     if (!isWebGPU) {

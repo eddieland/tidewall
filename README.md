@@ -97,8 +97,8 @@ Boot and quality:
 | `mute=1`, `volume=0.5`, `hrtf=0` | Audio: start muted, master level, equal-power panning              |
 
 Feature ids, in init order: `instancing`, `shading`, `materials`, `world`, `sky`, `water`, `particles`, `volumetrics`,
-`cloth`, `destruct`, `player`, `weapon`, `enemies`, `director`, `setpiece`, `audio`, `hud`, `profiler`, `photomode`,
-`xray`, `post`.
+`cloth`, `destruct`, `player`, `weapon`, `enemies`, `director`, `setpiece`, `audio`, `hud`, `profiler`, `diag`,
+`photomode`, `xray`, `post`.
 
 Looking at one thing, and capture:
 
@@ -106,6 +106,7 @@ Looking at one thing, and capture:
 | ------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------- |
 | `shot=name`                                                  | Start at a camera from `src/world/shots.js` (`hall-entry`, `hall-wade`, ...)                                                           |
 | `capture=1`, `frames=N`                                      | Capture mode: fixed 1/30 s step, camera pinned to the shot, stops after N frames and sets `window.__captureReady` and `window.__stats` |
+| `diag=1`                                                     | The report open at boot: tier, backend, frame times, errors, and a copy button                                                         |
 | `profiler=1`                                                 | Profiler open at boot                                                                                                                  |
 | `photo=1`, `panel=1`, `thirds=1`                             | Photo mode at boot; show panels and the grid in capture mode                                                                           |
 | `xray=<view>`, `split=0..1`                                  | A debug view at boot (`albedo`, `normal`, `roughness`, `grid`, `lights`, `wetness`, or a post view) and the wipe line                  |
@@ -224,6 +225,12 @@ way. The renderer is created through a fallback chain (WebGPU with HDR, WebGPU, 
 post chain throws, the frame falls back to the plain render; if that throws, top-level objects are hidden one by one
 until a frame draws and the culprit is named. GPU validation errors and device loss are counted and shown. The page
 background is a gradient, so even total failure is not a black screen. `?postbreak=all` exercises the post path.
+A WebGPU that does not answer is given up on after a few seconds, and a frame of one single color is noticed.
+
+**The report** (`src/core/report.js`, `src/ui/diag.js`). A phone has no console, so the page keeps its own: the browser
+and the graphics chip, tier, backend, scale, frame times, how long each loading step took and every warning and error.
+The message panel and `?diag=1` have a button that copies it. The current step is also kept in `sessionStorage`: when a
+phone kills the page for memory, the next visit says where the last one stopped, and after two in a row it uses WebGL 2.
 
 ## Tiers
 
@@ -260,6 +267,9 @@ tier's settings unless its run said otherwise.
 The single-file build was checked with `node tools/build-single.mjs --verify`: `dist/tidewall.html` served from `dist/`
 and a renamed copy served from another folder both booted on software WebGPU with 21 of 21 features ok, no console
 errors, no GPU errors and exactly one request (the file itself).
+
+`tools/phone.mjs` (`npm run phone`) opens the page as a phone in headless Chromium, on both backends, and breaks it on
+purpose: no WebGPU, no graphics at all, a WebGPU that never answers, a lost device, an empty picture.
 
 Two pieces of logic have headless tests that run in Node: the walking body (`src/dev/player-test.mjs`) and the automatic
 scaler against synthetic frame traces (`src/dev/profiler-scaler-test.mjs`). `src/audio/check.mjs` renders the
