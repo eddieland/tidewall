@@ -129,20 +129,37 @@ export const feature = {
                         [x, y, 0],
                         [x, y - 0.26, 0],
                     ])
-                    mesh(`matother-${name}-tray`, new THREE.BoxGeometry(0.9, 0.86, 0.04), materials.get('metal-painted'), x, y, -0.07)
+                    mesh(
+                        `matother-${name}-tray`,
+                        new THREE.BoxGeometry(0.9, 0.86, 0.04),
+                        materials.get('metal-painted'),
+                        x,
+                        y,
+                        -0.07,
+                    )
                 } else if (name.startsWith('lamp-')) {
                     instanced(`matother-${name}`, dome, material, [
                         [x - 0.24, y + 0.12, 0],
                         [x + 0.24, y - 0.12, 0],
                     ])
-                    mesh(`matother-${name}-plate`, new THREE.BoxGeometry(0.9, 0.7, 0.04), materials.get('metal-rust'), x, y, -0.16)
+                    mesh(
+                        `matother-${name}-plate`,
+                        new THREE.BoxGeometry(0.9, 0.7, 0.04),
+                        materials.get('metal-rust'),
+                        x,
+                        y,
+                        -0.16,
+                    )
                 } else if (name === 'grating') {
                     // One deck seen from above at a walking angle, one overhead, a lamp under each to see through to.
                     const deck = new THREE.BoxGeometry(0.9, 0.04, 0.9)
                     mesh('matother-grating-low', deck, material, x, y - 0.5, 0.25)
                     mesh('matother-grating-high', deck, material, x, y + 0.38, 0.25)
-                    mesh('matother-grating-glow', dome, materials.get('lamp-cyan'), x, y - 0.8, 0.2).scale.setScalar(0.5)
-                    mesh('matother-grating-under', panel, materials.get('hazard'), x, y - 0.95, 0.25).rotation.x = -Math.PI / 2
+                    mesh('matother-grating-glow', dome, materials.get('lamp-cyan'), x, y - 0.8, 0.2).scale.setScalar(
+                        0.5,
+                    )
+                    mesh('matother-grating-under', panel, materials.get('hazard'), x, y - 0.95, 0.25).rotation.x =
+                        -Math.PI / 2
                     mesh('matother-grating-side', new THREE.BoxGeometry(0.5, 0.5, 0.04), material, x, y - 0.05, -0.2)
                     centers.set('grating-deck', [x, y - 0.5, 0.25])
                 } else if (name === 'wood') {
@@ -152,8 +169,22 @@ export const feature = {
                     box.scale.setScalar(0.78)
                 } else if (name === 'glass') {
                     // Something to see through the pane: a dial and a small lamp.
-                    mesh('matother-glass-dial', new THREE.CylinderGeometry(0.2, 0.2, 0.04, 28).rotateX(Math.PI / 2), materials.get('metal-galv'), x - 0.08, y + 0.08, -0.3)
-                    mesh('matother-glass-bulb', dome, materials.get('lamp-sodium'), x + 0.22, y - 0.2, -0.3).scale.setScalar(0.35)
+                    mesh(
+                        'matother-glass-dial',
+                        new THREE.CylinderGeometry(0.2, 0.2, 0.04, 28).rotateX(Math.PI / 2),
+                        materials.get('metal-galv'),
+                        x - 0.08,
+                        y + 0.08,
+                        -0.3,
+                    )
+                    mesh(
+                        'matother-glass-bulb',
+                        dome,
+                        materials.get('lamp-sodium'),
+                        x + 0.22,
+                        y - 0.2,
+                        -0.3,
+                    ).scale.setScalar(0.35)
                     const pane = mesh('matother-glass-pane', new THREE.BoxGeometry(0.8, 0.8, 0.02), material, x, y, 0)
                     pane.rotation.y = -0.5
                     pane.renderOrder = 2
@@ -176,7 +207,8 @@ export const feature = {
                 const quad = new THREE.PlaneGeometry(w, h)
                 const [u0, v0, u1, v1] = cell.uv
                 const uvs = quad.attributes.uv
-                for (let i = 0; i < uvs.count; i++) uvs.setXY(i, u0 + (u1 - u0) * uvs.getX(i), v0 + (v1 - v0) * uvs.getY(i))
+                for (let i = 0; i < uvs.count; i++)
+                    uvs.setXY(i, u0 + (u1 - u0) * uvs.getX(i), v0 + (v1 - v0) * uvs.getY(i))
                 quad.translate(x + w / 2, y + (style === 'staff' ? 0.15 : 0), -0.46)
                 centers.set(`sign-${text}`, [x + w / 2, y])
                 parts.push(quad)

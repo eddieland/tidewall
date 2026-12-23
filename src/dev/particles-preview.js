@@ -53,8 +53,15 @@ export const feature = {
         }
         for (let k = 0; k < KINDS.length; k++) {
             const kind = KINDS[k]
-            pos.copy(camera.position).addScaledVector(forward, 4.6).addScaledVector(right, (k - 2) * 1.7)
-            pos.y = kind === 'splash' ? water : kind === 'sparks' || kind === 'embers' ? camera.position.y + 0.3 : water + 1.2
+            pos.copy(camera.position)
+                .addScaledVector(forward, 4.6)
+                .addScaledVector(right, (k - 2) * 1.7)
+            pos.y =
+                kind === 'splash'
+                    ? water
+                    : kind === 'sparks' || kind === 'embers'
+                      ? camera.position.y + 0.3
+                      : water + 1.2
             dir.copy(forward).multiplyScalar(-0.5).addScaledVector(up, 0.8)
             if (kind === 'sparks') dir.addScaledVector(right, 0.9)
             if (kind === 'splash' || kind === 'dust') dir.copy(up)
