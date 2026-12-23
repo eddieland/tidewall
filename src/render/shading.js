@@ -50,7 +50,7 @@ import { createLightGrid } from './lightgrid.js'
 const STORM_COLOR = new THREE.Color(0.5, 0.68, 1.0)
 /** What a white surface under an open grate reads from the storm glow, and at the peak of a lightning flash. */
 const STORM_BASE = 0.1
-const STORM_FLASH = 14
+const STORM_FLASH = 22
 /**
  * The grid's storm channel has no line of sight test, so in a flash it gets about a twentieth of the key: the
  * blaze belongs under the grates, where the shadow-mapped key puts it, and the pillars stay black slabs.

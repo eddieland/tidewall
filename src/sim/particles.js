@@ -83,7 +83,7 @@ const RAIN_FLASH = 6 // multiplies the glow at ctx.u.lightning = 1; tuned for po
 const RAIN_CAP = 0.6
 const RAIN_CAP_FLASH = 0.4 // added to the cap at ctx.u.lightning = 1
 // Soft edge of a rain column: base + per meter of fall, matched to the shaft's penumbra in volumetrics.
-const RAIN_EDGE_M = [0.3, 0.12]
+const RAIN_EDGE_M = [0.6, 0.2]
 // Mirrors of the fog's ground layer (volumetrics.js params.groundDensity, groundHeightM): rain is drawn after the
 // fog composite, so it has to dim itself by the same transmittance.
 const FOG_GROUND_DENSITY = 0.035
