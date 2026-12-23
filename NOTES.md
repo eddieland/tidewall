@@ -184,7 +184,7 @@ ctx.api.post.setDebugView(name)
 `import.meta.glob`; each exports `register(ctx, add)` and calls `add(name, material)`. `ctx.api.materials.get(name)`
 returns the material, or a neutral grey surface for an unknown name, never undefined. Names: `concrete`, `concrete-wet`,
 `concrete-board`, `concrete-floor`, `metal-painted`, `metal-rust`, `metal-galv`, `grating`, `hazard`, `glass`, `rubber`,
-`wood`, `lamp-sodium`, `lamp-cyan`, `lamp-tube`, `lamp-red`, `lamp-beacon`, `sign`. `src/world/materials/bake.js`
+`wood`, `lamp-sodium`, `lamp-cyan`, `lamp-tube`, `lamp-tube-flicker`, `lamp-red`, `lamp-beacon`, `sign`. `src/world/materials/bake.js`
 exports `bakeTile(ctx, name, size, fn)`: bake a TSL function of uv into a mipmapped, repeating texture at load (cheaper
 and less aliased than per-pixel noise). Static world materials map in world space (triplanar on `positionWorld`); moving
 objects pass `space: 'local'` in the spec.
@@ -219,6 +219,32 @@ and composites `color * a + rgb`. Screen-space layers (AO, GI, SSR) are internal
 
 `?dev=name` loads `src/dev/name.js` as an extra feature just before `post`. Use it for a preview harness while the
 module you depend on is still being written by someone else; delete it when you are done or leave it clearly named.
+
+### Light units and the storm direction
+
+Scene-linear, pre-exposure: a white diffuse surface 3 m from a sodium work lamp (layout intensity 1) reads about 1.0.
+Lamp lenses are emissive 20 to 60 so they bloom. Night sky seen through a grate is 0.02 to 0.1; a lightning flash
+lifts lit surfaces to 8 to 20 for a few frames. `ctx.u.exposure` = 1 is the hall's base exposure; post owns the curve.
+The light grid stores irradiance in these units.
+
+`ctx.u.lightningDir` is the unit vector **toward** the storm light and is constant: normalize(0.22, 1.0, 0.16). The
+shadowed key light, the volumetric shafts under the grates and the rain all use it, so shafts, shadows and streaks
+line up. Storm glow is always on (dim blue); `ctx.u.lightning` (driven by `sky`) multiplies it up during a flash.
+
+A failing tube uses material `lamp-tube-flicker`; per-instance variation in a material comes from a hash of
+`instanceIndex`.
+
+### Published APIs beyond the slots above
+
+```text
+ctx.api.shadows.refresh()            shading: re-render the static key-light shadow map (after world build, breaks)
+ctx.api.instancing.setBypass(on)     instancing: draw every instance (used while the shadow map refreshes)
+ctx.api.instancing.freeze(on)        instancing: freeze the cull frustum for the X-ray view; .stats has counts
+ctx.api.lightgrid.sampleFog(posW)    shading: isotropic irradiance node for the fog march
+ctx.api.lightgrid.cpuSample(x, y, z) shading: [r, g, b] on the CPU for gameplay and particles
+ctx.api.sky.strike(power)            sky: force a lightning strike now
+ctx.api.world                        build: { root, lampPositions, ... } what was built, for later features
+```
 
 ### Rules that keep twenty agents from breaking each other
 
