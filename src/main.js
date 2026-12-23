@@ -172,6 +172,9 @@ async function boot() {
         lastMs = timeMs
 
         const time = ctx.time
+        // Photo mode pauses or slows the sim with time.scale; time.realDt keeps its own camera moving.
+        time.realDt = dt
+        dt *= time.scale ?? 1
         time.dt = dt
         time.t += dt
         time.frame++
