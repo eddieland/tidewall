@@ -55,6 +55,8 @@ In play (the same list as the in-game card, H or Tab):
 | 1 2 3         | While paused or with the profiler open: reload on a tier |
 | H / Tab       | Controls card (H toggles, Tab shows while held)          |
 
+L opens the station log, what changed lately, from the title card and the pause panel (`src/ui/stationlog.js`).
+
 Photo mode (P pauses the simulation and detaches the camera):
 
 | Key              | Action                                        |

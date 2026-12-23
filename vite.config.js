@@ -1,10 +1,14 @@
 import { defineConfig } from 'vite'
 
+import { readChanges } from './tools/changelog.mjs'
+
 // Nothing is pre-bundled: parallel dev servers (one per capture run) would otherwise race on the shared
 // dependency cache.
 export default defineConfig({
     root: '.',
     base: './',
+    // What changed for a player, for the station log (src/ui/stationlog.js).
+    define: { __STATION_LOG__: JSON.stringify(readChanges(import.meta.dirname)) },
     optimizeDeps: { noDiscovery: true, include: [] },
     build: {
         target: 'esnext',
