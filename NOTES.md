@@ -293,7 +293,8 @@ the software adapter, an art lead turns the findings into per-owner tasks, one f
 |       |                    |                     | hard flat shafts, sodium fog over-bright, the Heart shot is flat    |
 | 3     | `captures/round-3` | 5.5 to 8            | Heart and lightning frames recovered. Open: flash too weak, hard    |
 |       |                    |                     | shaft edges, no lamp streaks at the entry, sodium fog on pillar     |
-| 4     | `captures/round-4` | judged only         | Final state after round-3 fixes; findings go to the follow-ups      |
+| 4     | `captures/round-4` | 6 to 8, judged only | Open: hard-edged shafts, lamps never reach highlight values, weak   |
+|       |                    |                     | lightning strike, flat orange pillar close-up, rain lit everywhere  |
 
 ## Follow-ups
 
@@ -322,7 +323,12 @@ Each is sized for its own fresh session. Ordered by how much it adds for the own
 8. **Critics' deferred findings** (rounds 1 to 3): a real shadow-casting light for the nearest sodium lamp, cavity AO
    from vertex color in `surface()`, props in the light grid occupancy, shadows for cone lights and halos in the fog,
    thicker cables, Heart core emissive falloff, highlight desaturation for pure red, percentile auto exposure, depth of
-   field for photo mode, baffle and plinth detail at the waterline, rain and mist on the no-reflect layer.
+   field for photo mode, baffle and plinth detail at the waterline, rain and mist on the no-reflect layer. Round 4,
+   still open, most damaging first: light shafts and rain veils are hard-edged box volumes; lamps and the red sign never
+   reach highlight values, so they do not read as sources; the lightning strike barely reads as a strike;
+   `hall-pillar-close` is a uniform orange wash; rain streaks are lit outside the shaft; lit walls are missing from
+   water reflections; baffles and the handrail still read as blockout boxes. Critics agree on what to leave alone: the
+   water shading and reflection streaks, the black level and exposure, the three-color palette.
 9. **Judge the unjudged.** Critics saw six shots at 640x360. Seven hero shots (`hall-shaft`, `hall-overview`,
    `hall-catwalk`, `hall-camp`, `hall-lamplighter`, `hall-lift`, and the Heart close up) and everything in motion are
    unreviewed.
