@@ -415,7 +415,9 @@ function lamp(id, kind, pos, dir, opts) {
 const FACE = { '+x': [1, 0], '-x': [-1, 0], '+z': [0, 1], '-z': [0, -1] }
 const pillarLampSpec = [
     // hero aisle, alternating left and right, dark at rows 8 and 5
-    [2, 6, '+x', 8.0],
+    // (the pools nearest the door are held down so the first two rows read as silhouettes in the reveal)
+    // C7's range stops short of D7's face 10.8 m across the aisle: its pool belongs on the water, not on a wall.
+    [2, 6, '+x', 8.0, { intensity: 0.6, range: 13 }],
     [3, 5, '-x', 3.2],
     [2, 3, '+x', 6.5],
     [3, 2, '-x', 2.8],
@@ -430,9 +432,9 @@ const pillarLampSpec = [
     [1, 2, '-x', 2.6],
     [0, 1, '+x', 5.0],
     [1, 0, '+x', 8.0],
-    [1, 7, '-x', 5.0],
+    [1, 7, '-x', 5.0, { intensity: 0.5 }],
     // east depth layers
-    [3, 7, '+x', 4.0],
+    [3, 7, '+x', 4.0, { intensity: 0.5 }],
     [4, 6, '-x', 7.0],
     [3, 4, '+x', 9.0],
     [4, 3, '-x', 3.0, { flicker: 0.2 }],
@@ -491,11 +493,14 @@ lamp('lamp-flood-heart-e', 'sodium', [HX1 + 2.5, 2.4, -76], [HEART.x - (HX1 + 2.
         const x = onLanding ? 34.85 : overLift ? LIFT.x1 + 0.25 : 38.85
         lamp(`lamp-cyan-gallery-${pad(i)}`, 'cyan', [x, 5.45, z], [-1, -0.3, 0])
     }
+    // The entry end stays a dark proscenium for the reveal: these markers are dots with a streak on the water,
+    // aimed down so they do not wash the deck, the rail or the flanking pillars.
+    const ENTRY_MARKER = { intensity: 0.08, range: 3 }
     for (const [j, x] of [21, 28, 35].entries()) {
-        lamp(`lamp-cyan-catwalk-${j + 1}`, 'cyan', [x, 5.6, 82.05], [0, -0.3, -1])
+        lamp(`lamp-cyan-catwalk-${j + 1}`, 'cyan', [x, 5.6, 82.05], [0, -1, -0.2], ENTRY_MARKER)
     }
     for (const [j, x] of [-1.5, 7, 15.5].entries()) {
-        lamp(`lamp-cyan-landing-${j + 1}`, 'cyan', [x, 5.4, 77.85], [0, -0.3, -1])
+        lamp(`lamp-cyan-landing-${j + 1}`, 'cyan', [x, 5.4, 77.85], [0, -1, -0.2], ENTRY_MARKER)
     }
     // Low markers on the island corners and the lift posts.
     const corners = [
@@ -516,26 +521,35 @@ lamp('lamp-flood-heart-e', 'sodium', [HX1 + 2.5, 2.4, -76], [HEART.x - (HX1 + 2.
     postLamps.forEach(([x, z], j) => {
         lamp(`lamp-cyan-lift-${j + 1}`, 'cyan', [x, 3.2, z], [0, -1, 0], { intensity: 0.25, range: 5 })
     })
-    lamp('lamp-cyan-door', 'cyan', [HERO_X, 9.6, 83.6], [0, -0.5, -1], { intensity: 0.4, range: 6 })
+    // No cyan over the door: it lit the landing floor in the reveal ('lamp-hang-camp' is the landing's only key).
 }
 
 // Failing tubes under the decks and in the doorway.
-lamp('lamp-tube-under-1', 'tube', [0.3, 5.42, 79.5], [0, -1, 0], { flicker: 0.05 })
-lamp('lamp-tube-under-2', 'tube', [4.8, 5.42, 79.5], [0, -1, 0], { flicker: 0.7 })
-lamp('lamp-tube-under-3', 'tube', [9.3, 5.42, 79.5], [0, -1, 0], { flicker: 0.2 })
-lamp('lamp-tube-under-4', 'tube', [13.8, 5.42, 79.5], [0, -1, 0], { flicker: 0.9 })
+// The ones under the entry landing are nearly dead (their green-white tinted the first pillars in the reveal).
+const DYING_TUBE = { intensity: 0.12, range: 4 }
+lamp('lamp-tube-under-1', 'tube', [0.3, 5.42, 79.5], [0, -1, 0], { flicker: 0.05, ...DYING_TUBE })
+lamp('lamp-tube-under-2', 'tube', [4.8, 5.42, 79.5], [0, -1, 0], { flicker: 0.7, ...DYING_TUBE })
+lamp('lamp-tube-under-3', 'tube', [9.3, 5.42, 79.5], [0, -1, 0], { flicker: 0.2, ...DYING_TUBE })
+lamp('lamp-tube-under-4', 'tube', [13.8, 5.42, 79.5], [0, -1, 0], { flicker: 0.9, ...DYING_TUBE })
 lamp('lamp-tube-landing-a', 'tube', [37, 5.42, 63], [0, -1, 0], { flicker: 0.5 })
 lamp('lamp-tube-landing-b', 'tube', [37, 5.42, -21], [0, -1, 0], { flicker: 0.1 })
 lamp('lamp-tube-overlook', 'tube', [37, 5.42, -68], [0, -1, 0], { flicker: 0.8 })
-lamp('lamp-tube-stair-mid', 'tube', [STAIR_X, 5.3, 81.9], [0, -1, 0], { flicker: 0.4 })
+lamp('lamp-tube-stair-mid', 'tube', [STAIR_X, 5.3, 81.9], [0, -1, 0], { flicker: 0.4, ...DYING_TUBE })
 lamp('lamp-tube-vestibule', 'tube', [HERO_X, 8.8, 88], [0, -1, 0], { flicker: 0.1, zone: 'gallery' })
 
 // Red around the Heart; amber beacons on the gate and the lift. `pulse` is Hz (beacons rotate, they never strobe).
-for (const [i, deg] of [25, 65, 115, 155, 205, 335].entries()) {
-    const a = (deg * Math.PI) / 180
-    const x = HEART.x + Math.cos(a) * (HEART.radius + 1.3)
-    const y = HEART.y + Math.sin(a) * (HEART.radius + 1.3)
-    lamp(`lamp-red-heart-${i + 1}`, 'red', [x, y, -82.6], [0, 0, 1], { pulse: 0.5 })
+// The collar lamps are evenly spaced every 20 degrees over the arc that clears the water, so they draw a ring that
+// holds the vanishing point from 166 m; the short range keeps their light on the collar and the portal's middle dark.
+{
+    let i = 0
+    for (let deg = -30; deg <= 210; deg += 20) {
+        const a = (deg * Math.PI) / 180
+        const x = HEART.x + Math.cos(a) * (HEART.radius + 1.3)
+        const y = HEART.y + Math.sin(a) * (HEART.radius + 1.3)
+        if (y < 1) continue
+        i++
+        lamp(`lamp-red-heart-${i}`, 'red', [x, y, -82.6], [0, 0, 1], { pulse: 0.5, intensity: 1.4, range: 9 })
+    }
 }
 lamp('lamp-red-sump-w', 'red', [HX0 - 1, 1.0, -77.8], [0, 0, 1], { intensity: 0.4, range: 8 })
 lamp('lamp-red-sump-e', 'red', [HX1 + 1, 1.0, -77.8], [0, 0, 1], { intensity: 0.4, range: 8 })
@@ -798,7 +812,9 @@ function cable(a, b, sag) {
         const fromLeft = r % 2 === 0
         const ax = fromLeft ? PILLAR_COLS[2] + PHX : PILLAR_COLS[3] - PHX
         const bx = fromLeft ? PILLAR_COLS[3] - PHX : PILLAR_COLS[2] + PHX
-        cable([ax, 11.5, PILLAR_ROWS[r]], [bx, 11.5, PILLAR_ROWS[r - 1]], r4(1.4 + 1.2 * rngCable()))
+        // Anchored at 15 m so the lowest sag (2.6 m) stays above 12.5 m: from the door it converges on the Heart
+        // and never crosses it.
+        cable([ax, 15, PILLAR_ROWS[r]], [bx, 15, PILLAR_ROWS[r - 1]], r4(1.4 + 1.2 * rngCable()))
     }
     // Cross-aisle droops in the west, different heights, for parallax.
     for (const [c, r, y] of [

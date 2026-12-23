@@ -51,6 +51,11 @@ const STORM_COLOR = new THREE.Color(0.5, 0.68, 1.0)
 /** What a white surface under an open grate reads from the storm glow, and at the peak of a lightning flash. */
 const STORM_BASE = 0.1
 const STORM_FLASH = 14
+/**
+ * The grid's storm channel has no line of sight test, so in a flash it gets about a quarter of the key: the
+ * blaze belongs under the grates, where the shadow-mapped key puts it, and the pillars stay black.
+ */
+const STORM_GRID_FLASH = 3.5
 /** The storm channel of the grid is the bounce off the lit patches; this lifts its resting level to a faint fill. */
 const STORM_GRID_BASE = 1.4
 // The flashlight falls off as 1 / d, not 1 / d²: physically wrong, but the floor at your feet does not blow out
@@ -63,7 +68,11 @@ const FLASH_UNIT = 9 * Math.PI // intensity 1 = reads 1.0 on white at 3 m, like 
 const FLAT_FILL = new THREE.Vector3(0.05, 0.06, 0.075)
 
 /** A real lamp has a lens; the grid's specular lobe never gets sharper than this roughness. */
-const GRID_SPEC_MIN_ROUGHNESS = 0.16
+const GRID_SPEC_MIN_ROUGHNESS = 0.25
+/** The grid's specular lobe is clamped to this many times the diffuse irradiance at the point. */
+const GRID_SPEC_MAX_OVER_DIFFUSE = 3
+/** Roughness of a run of water down a wall: low enough to draw a broken highlight under a lamp. */
+const DRIP_ROUGHNESS = 0.28
 /** Albedo of "the world seen in a reflection": turns the grid's irradiance into reflected radiance. */
 const GRID_REFLECT_ALBEDO = 0.4
 
@@ -101,14 +110,16 @@ class LightGridLightingNode extends THREE.LightingNode {
         // Diffuse. The directional share is wrapped a little: the grid's direction is an average over a voxel,
         // and a hard terminator would print the voxels on every curved surface.
         const wrapped = normalWorld.dot(toLight).add(0.3).div(1.3).saturate()
+        // An up-facing surface takes almost nothing from light that comes from below, even where the direction
+        // is weak: a deck top is not lit by the strips under it, however the voxels around its edge blend.
+        const fromBelow = normalWorld.y
+            .saturate()
+            .mul(toLight.y.negate().saturate())
+            .mul(directionality.mul(4).saturate())
+        const facing = mix(float(1), wrapped, directionality).mul(fromBelow.mul(0.9).oneMinus()).toVar('gridFacing')
         // flatFill is zero unless the grid is switched off in the X-ray view: then it is the flat ambient a
         // renderer without the grid would have to use, which is the comparison worth showing (and not black).
-        irradiance.addAssign(
-            light
-                .mul(mix(float(1), wrapped, directionality))
-                .add(this.flatFill)
-                .mul(Math.PI),
-        )
+        irradiance.addAssign(light.mul(facing).add(this.flatFill).mul(Math.PI))
 
         // Specular: one GGX lobe from the dominant direction, as if the lamp were a light.
         const toLightView = toLight.transformDirection(cameraViewMatrix).toVar('gridDirView')
@@ -119,7 +130,10 @@ class LightGridLightingNode extends THREE.LightingNode {
             roughness: roughnessProperty.max(GRID_SPEC_MIN_ROUGHNESS),
         })
         const nDotL = normalView.dot(toLightView).saturate()
-        reflectedLight.directSpecular.addAssign(light.mul(directionality).mul(nDotL).mul(Math.PI).mul(lobe))
+        // Clamped to a few times what a white diffuse surface reads here: a lamp that is a voxel average has no
+        // business clipping single pixels of a bumpy wet wall.
+        const gridSpecular = light.mul(directionality).mul(nDotL).mul(Math.PI).mul(lobe)
+        reflectedLight.directSpecular.addAssign(gridSpecular.min(light.mul(facing).mul(GRID_SPEC_MAX_OVER_DIFFUSE)))
 
         // Glossy reflection of the lit volume: the grid tapped a few meters along the mirror direction. A wet
         // floor facing a lamp pool picks up its glow without screen-space reflections or a probe.
@@ -316,14 +330,28 @@ export const feature = {
 
             const rain = u.wetness.mul(wetSpec).saturate()
             // Puddles: water stands where a low-frequency mask says the slab dips, deeper in the height's lows.
+            // Every mask edge is widened by the pixel footprint of its coordinate, so a distant or grazing wall
+            // gets a soft edge and not a crawling stair step.
             const dip = flat.r.mul(0.78).add(flat.g.mul(0.22))
-            const puddle = smoothstep(0.55, 0.63, height ? dip.sub(height.sub(0.5).mul(0.22)) : dip)
+            const dipLevel = (height ? dip.sub(height.sub(0.5).mul(0.22)) : dip).toVar('wetDip')
+            const dipWidth = dipLevel.fwidth().min(0.2)
+            const puddle = smoothstep(float(0.55).sub(dipWidth), float(0.63).add(dipWidth), dipLevel)
                 .mul(smoothstep(0.72, 0.97, upness))
                 .mul(rain.mul(1.6).saturate())
                 .toVar('wetPuddle')
             // Damp: even on floors and soffits, streaked down the walls.
-            const streak = mix(float(0.5), float(1), smoothstep(0.3, 0.75, run.b))
+            const runLevel = run.b.toVar('wetRun')
+            const runWidth = runLevel.fwidth().min(0.2)
+            const streak = mix(
+                float(0.5),
+                float(1),
+                smoothstep(float(0.3).sub(runWidth), float(0.75).add(runWidth), runLevel),
+            )
             const damp = rain.mul(mix(float(1), streak, upness.abs().oneMinus()))
+            // Drip runs: the wettest part of the streak channel, on walls only.
+            const drip = smoothstep(float(0.58).sub(runWidth), float(0.86).add(runWidth), runLevel)
+                .mul(upness.abs().oneMinus())
+                .mul(rain)
             // The tide band: everything from below the water to about half a meter above it, with a ragged top.
             const aboveWaterM = positionWorld.y.sub(u.waterLevel).add(run.b.sub(0.5).mul(0.3))
             const tide = smoothstep(0.02, 0.55, aboveWaterM).oneMinus().mul(wetSpec.mul(8).saturate()).toVar('wetTide')
@@ -337,6 +365,7 @@ export const feature = {
             albedo = albedo.mul(puddle.mul(0.5).oneMinus())
 
             let rough = mix(baseRoughness, baseRoughness.mul(0.42).add(0.06), damp)
+            rough = mix(rough, rough.min(DRIP_ROUGHNESS), drip.mul(0.9))
             rough = mix(rough, float(0.17), tide.mul(0.85))
             rough = mix(rough, float(0.035), puddle)
 
@@ -516,7 +545,7 @@ function applyLightLevels(ctx, state, dt) {
     const lightning = ctx.u.lightning.value
 
     state.key.intensity = (STORM_BASE + STORM_FLASH * lightning) * Math.PI * realGain
-    const storm = STORM_GRID_BASE * STORM_BASE + STORM_FLASH * lightning
+    const storm = STORM_GRID_BASE * STORM_BASE + STORM_GRID_FLASH * lightning
     state.grid.uniforms.storm.value.copy(state.stormScratch).multiplyScalar(storm)
     state.grid.uniforms.gain.value = gridGain
     state.flatFill.value.copy(FLAT_FILL).multiplyScalar(state.gridOn ? 0 : 1)

@@ -302,22 +302,24 @@ export const feature = {
             groundHeightM: uniform(2.5), // scale height of the ground layer
             wispiness: uniform(1), // 0 = an even layer, 1 = broken into drifting wisps
             lampGain: uniform(0.2), // light grid -> in-scatter
-            lampFloor: uniform(0.35), // linear part of the lamp response (the far wash)
+            lampFloor: uniform(0.12), // linear part of the lamp response (the far wash)
             lampBoost: uniform(haloCount > 0 ? 1 : 2), // part that grows with irradiance (the pools)
             haloGain: uniform(1), // analytic lamp halos
-            haloHaze: uniform(0.003), // extra scattering around a lamp (dust, spray), 1/m
+            haloHaze: uniform(0.002), // extra scattering around a lamp (dust, spray), 1/m
             haloCount: uniform(haloCount, 'int'), // lamps with an analytic halo; 0 switches them off
-            ambient: uniform(4.5), // multiplies the never-black storm-blue floor (MIN_INSCATTER)
-            stormGlow: uniform(1.4), // shafts with no lightning
-            flashGain: uniform(22), // shafts at ctx.u.lightning = 1
-            flashAmbient: uniform(0.35), // the whole hall's air lifts in a flash
+            ambient: uniform(2.0), // multiplies the never-black storm-blue floor (MIN_INSCATTER)
+            stormGlow: uniform(1.8), // shafts with no lightning
+            flashGain: uniform(9), // shafts at ctx.u.lightning = 1
+            flashAmbient: uniform(0.05), // the hall's air lifts a little in a flash; the shafts carry it
             shaftMist: uniform(0.02), // rain mist inside the shafts, 1/m of extra scattering
             barPeriodM: uniform(1), // grate bars run along Z, one every barPeriodM
             barDuty: uniform(0.26), // fraction of the opening the bars block
             beamGain: uniform(15), // dynamic cone lights
             beamHaze: uniform(0.004), // extra scattering so a beam shows in the thinnest air
             maxOpacity: uniform(0.9), // cap, so far lamps and silhouettes survive (the INSIDE trick)
-            temporal: uniform(tier.traa ? 1 : 0), // rotate the jitter every frame; only worth it under TRAA
+            // Rotate the jitter every frame. Only right when post resolves temporally (update() follows post's
+            // actual graph): under FXAA the rotating pattern is crawl with nothing to average it.
+            temporal: uniform(tier.level >= 2 && tier.traa ? 1 : 0),
             enabled: uniform(1),
         }
         const frameJitter = uniform(0)
@@ -412,18 +414,20 @@ export const feature = {
         const tint = vec3(...FOG_TINT)
         const stormColor = vec3(...STORM_COLOR)
 
-        /** Fog extinction at a world position, 1/m. `detail` false skips the noise taps. */
-        const densityAt = (posW, detail) => {
+        /** Drifting wisps, 0.12 to 1.82 around a mean near 1: two noise taps. */
+        const wispsAt = (posW) => {
+            // Two scales of the same tiling volume, drifting with the draft toward the Heart.
+            const drift = vec3(0.011, 0.004, -0.023).mul(u.time)
+            const n1 = texture3D(noiseTex, posW.mul(vec3(0.043, 0.11, 0.043)).add(drift), 0).r
+            const n2 = texture3D(noiseTex, posW.mul(vec3(0.0117, 0.031, 0.0117)).sub(drift.mul(0.4)), 0).r
+            return saturate(n1.mul(n2).mul(5.2).sub(0.25)).mul(1.7).add(0.12)
+        }
+
+        /** Fog extinction at a world position, 1/m. `wisps` null gives the even layer with no noise taps. */
+        const densityAt = (posW, wisps) => {
             const h = max(posW.y.sub(u.waterLevel), 0)
             let layer = params.groundDensity.mul(exp(h.div(params.groundHeightM).negate()))
-            if (detail) {
-                // Two scales of the same tiling volume, drifting with the draft toward the Heart.
-                const drift = vec3(0.011, 0.004, -0.023).mul(u.time)
-                const n1 = texture3D(noiseTex, posW.mul(vec3(0.043, 0.11, 0.043)).add(drift), 0).r
-                const n2 = texture3D(noiseTex, posW.mul(vec3(0.0117, 0.031, 0.0117)).sub(drift.mul(0.4)), 0).r
-                const wisps = saturate(n1.mul(n2).mul(5.2).sub(0.25)).mul(1.7).add(0.12)
-                layer = layer.mul(mix(float(1), wisps, params.wispiness))
-            }
+            if (wisps) layer = layer.mul(mix(float(1), wisps, params.wispiness))
             return u.fogDensity.add(layer)
         }
 
@@ -438,7 +442,7 @@ export const feature = {
             const q = posW.xz.add(L.xz.mul(fall.div(max(L.y, 0.05))))
             // Penumbra: the storm sky is a wide source, so edges soften with the fall, but stay crisp enough
             // to read as shafts.
-            const soft = fall.mul(0.016).add(0.06)
+            const soft = fall.mul(0.05).add(0.12)
             const mask = float(0).toVar()
             for (let i = 0; i < grates.length; i++) {
                 const rect = uGrates.element(i)
@@ -461,8 +465,10 @@ export const feature = {
                 const barZ = bars(local.y, params.barPeriodM.mul(4), params.barDuty.mul(0.4), footprint.y)
                 mask.addAssign(inside.mul(barX).mul(barZ))
             }
-            // Brightest under the opening, a little spent by the time it reaches the water.
-            return mask.div(fall.mul(0.035).add(1)).mul(select(posW.y.lessThan(ceilingY.add(2)), 1, 0))
+            // Brightest under the opening, spent by the time it reaches the water, and faded into the opening
+            // itself over its top 2 m so the shaft has no razor top edge.
+            const topFade = float(1).sub(smoothstep(ceilingY, ceilingY.add(2), posW.y))
+            return mask.div(fall.mul(0.08).add(1)).mul(topFade)
         }
 
         /** The raymarch: vec4(in-scatter rgb, transmittance). Runs in its own target at fogScale. */
@@ -511,14 +517,19 @@ export const feature = {
                     const ds = t1.sub(t0)
                     const pos = ro.add(rd.mul(t0.add(ds.mul(jitter))))
 
-                    const sigma = densityAt(pos, true)
+                    const wisps = wispsAt(pos).toVar()
+                    const sigma = densityAt(pos, wisps)
                     // A super-linear response: the pools of air near a lamp glow, while the spill of eighty
                     // lamps summed over a 170 m ray stays a faint wash and not a wall of sodium orange. The
                     // low tier leans on it harder, because it has no analytic halos (below).
                     const grid = sampleLamps(pos)
-                    const shaped = dot(grid, vec3(0.3, 0.5, 0.2))
-                        .mul(params.lampBoost)
-                        .add(params.lampFloor)
+                    // Capped, so the air beside a lamp never outshines the wall the lamp lights.
+                    const shaped = min(
+                        dot(grid, vec3(0.3, 0.5, 0.2))
+                            .mul(params.lampBoost)
+                            .add(params.lampFloor),
+                        1.5,
+                    )
                     const lamps = grid.mul(shaped).mul(params.lampGain)
                     const gobo = stormGobo(pos, rate.mul(ds))
                     const storm = stormLight.mul(gobo).mul(stormPhase)
@@ -527,7 +538,8 @@ export const feature = {
                         .add(floorLight)
                         .add(storm)
                         .mul(sigma.mul(0.92))
-                        .add(storm.mul(params.shaftMist))
+                        // The mist follows the wisps a little (15%), so a shaft's interior has curtains.
+                        .add(storm.mul(params.shaftMist).mul(wisps.mul(0.15).add(0.85)))
                     const stepTrans = exp(sigma.mul(ds).negate())
                     // Energy-conserving integration of a constant source over the step.
                     scatter.addAssign(source.mul(trans).mul(float(1).sub(stepTrans)).div(sigma))
@@ -560,13 +572,13 @@ export const feature = {
                                 const near = ro.add(rd.mul(clamp(tClosest, a, b)))
                                 // A lamp at the water line sits in air six times as dense as the haze; taken
                                 // at full weight the ground layer turns every marker light into a fog bank.
-                                const layer = densityAt(near, false).sub(u.fogDensity).mul(0.3)
+                                const layer = densityAt(near, null).sub(u.fogDensity).mul(0.3)
                                 const sigma = u.fogDensity.add(params.haloHaze).add(layer)
                                 const through = exp(u.fogDensity.mul(a).negate())
                                 // Standing inside a halo would tint the whole frame: it fades out as the eye
                                 // comes within the halo's own radius and the lens bloom takes over.
                                 const eyeDist = length(toLamp)
-                                const outside = smoothstep(posRadius.w.mul(0.5), posRadius.w.mul(1.6), eyeDist)
+                                const outside = smoothstep(posRadius.w, posRadius.w.mul(2.5), eyeDist)
                                 const weight = edge.mul(edge).mul(outside).mul(through).mul(params.haloGain)
                                 const glow = integral.mul(sigma).mul(weight)
                                 scatter.addAssign(uHaloColor.element(hi).rgb.mul(glow))
@@ -632,7 +644,7 @@ export const feature = {
                                 const radial = smoothstep(cosHalf, mix(cosHalf, float(1), 0.45), cosAngle)
                                 const fade = saturate(float(1).sub(d2.div(range.mul(range))))
                                 const irradiance = radial.mul(fade).mul(fade).div(d2.add(0.35))
-                                const sigma = densityAt(pos, false).add(params.beamHaze)
+                                const sigma = densityAt(pos, null).add(params.beamHaze)
                                 // Seen through the haze between the eye and the beam.
                                 const through = exp(u.fogDensity.mul(t).negate())
                                 beam.addAssign(
@@ -770,7 +782,7 @@ export const feature = {
             },
         }
 
-        this.state = { params, frameJitter, writeLights, syncScale, noiseTex, fallbackGrid }
+        this.state = { params, frameJitter, writeLights, syncScale, noiseTex, fallbackGrid, seenAa: '' }
     },
 
     update(ctx) {
@@ -778,6 +790,20 @@ export const feature = {
         if (!state) return
         state.writeLights()
         state.syncScale()
+        // Follow post's real anti-aliasing (it can fall back from TRAA to FXAA), checked twice a second. Set on a
+        // change only, so a live override of params.temporal survives between changes.
+        if (ctx.time.frame % 30 === 0) {
+            let aa = 'none'
+            try {
+                aa = ctx.api.post?.info?.aa ?? 'none'
+            } catch {
+                aa = state.seenAa // post has no graph yet
+            }
+            if (aa !== state.seenAa) {
+                state.seenAa = aa
+                state.params.temporal.value = aa === 'traa' || aa === 'taau' ? 1 : 0
+            }
+        }
         // 5.588238 is the IGN frame offset that makes consecutive frames' patterns interleave.
         state.frameJitter.value = state.params.temporal.value > 0 ? (ctx.time.frame % 64) * 5.588238 : 0
     },

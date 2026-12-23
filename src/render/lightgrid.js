@@ -189,6 +189,42 @@ export async function bakeLightGrid(layout, { voxelM, stormDir }) {
         let tx = lx
         let ty = ly
         let tz = lz
+        // A fixture inside an occupied voxel (a strip under a 0.4 m deck that fills one voxel layer, a lamp on a
+        // bracket) emits from the nearest free voxel on the side its beam points to, and the occupied layer is
+        // a wall toward the other side: blockAxis and blockSign say which half space gets nothing.
+        let blockAxis = -1
+        let blockSign = 0
+        let blockPlane = 0
+        if (solidAt(lx, ly, lz)) {
+            let best = Infinity
+            for (let side = 0; side < 6; side++) {
+                const axis = side >> 1
+                const sign = side & 1 ? 1 : -1
+                const along = ddir[axis] * sign
+                if (along < -0.3) continue
+                const at = axis === 0 ? lx : axis === 1 ? ly : lz
+                const cell = Math.floor(at)
+                for (let step = 1; step <= 3; step++) {
+                    const gx = axis === 0 ? cell + sign * step + 0.5 : lx
+                    const gy = axis === 1 ? cell + sign * step + 0.5 : ly
+                    const gz = axis === 2 ? cell + sign * step + 0.5 : lz
+                    if (solidAt(gx, gy, gz)) continue
+                    // Distance from the fixture to the free voxel's near face, less a bonus for facing it.
+                    const face = sign > 0 ? cell + step : cell - step + 1
+                    const score = Math.abs(face - at) - 0.5 * along
+                    if (score < best) {
+                        best = score
+                        blockAxis = axis
+                        blockSign = sign
+                        blockPlane = face
+                    }
+                    break
+                }
+            }
+            if (blockAxis === 0) tx = blockPlane + 0.3 * blockSign
+            else if (blockAxis === 1) ty = blockPlane + 0.3 * blockSign
+            else if (blockAxis === 2) tz = blockPlane + 0.3 * blockSign
+        }
         for (let push = 0; push < 8 && solidAt(tx, ty, tz); push++) {
             tx += (ddir[0] * 0.3) / v
             ty += (ddir[1] * 0.3) / v
@@ -223,6 +259,10 @@ export async function bakeLightGrid(layout, { voxelM, stormDir }) {
                     const i = row + x
                     if (occ[i] === 1) continue
                     const cx = x + 0.5
+                    if (blockAxis >= 0) {
+                        const c = blockAxis === 0 ? cx : blockAxis === 1 ? cy : cz
+                        if ((c - blockPlane) * blockSign < 0) continue
+                    }
                     const dx = cx - lx
                     const d2 = dx * dx + dyz2
                     if (d2 > r2) continue

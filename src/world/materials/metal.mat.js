@@ -334,8 +334,11 @@ export function paintedSteel(ctx, map, paint) {
     const t = triplanar(tiles(ctx).paint, map, 1 / 1.6).toVar()
     // A second, coarser read breaks the 1.6 m repeat: panels differ in how far gone they are.
     const far = triplanar(tiles(ctx).paint, map, 1 / 7.3, 0.37).toVar()
-    const chip = smoothstep(0.4, 0.6, t.r.mul(far.b.add(0.45)))
-    const rust = t.g.mul(far.b.mul(1.1).add(0.3)).saturate()
+    // The coarse read gates the wear outright (critic round 1: every rail post carried the same rust): where it
+    // is low a stretch of steel is clean, where it is high the chips are larger and the runs longer.
+    const gone = smoothstep(0.4, 0.6, far.b).toVar()
+    const chip = smoothstep(0.4, 0.6, t.r.mul(gone.mul(0.9).add(0.25)))
+    const rust = t.g.mul(gone.mul(1.1).add(0.08)).saturate()
     const grime = t.b.mul(0.6).add(far.b.mul(0.4))
 
     const coat = paint.mul(grime.mul(0.55).add(0.62))
@@ -348,7 +351,8 @@ export function paintedSteel(ctx, map, paint) {
 
     return {
         color,
-        roughness: mix(mix(float(0.34), float(0.5), grime), float(0.88), chip.max(rust.mul(0.85))),
+        // Wet enamel: about 0.35, so a tube's top edge catches a thin line of the nearest lamp.
+        roughness: mix(mix(float(0.3), float(0.42), grime), float(0.88), chip.max(rust.mul(0.85))),
         metalness: chip.mul(0.35),
         height: t.a,
         chip,

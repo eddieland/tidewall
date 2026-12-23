@@ -41,6 +41,9 @@ import { makeSurface } from './metal.mat.js'
 
 const TAU = Math.PI * 2
 
+/** Lenses whose hot core holds off-axis (critic round 1: they read as flat stickers seen obliquely). */
+const WIDE_PROFILE = new Set(['lamp-sodium', 'lamp-red', 'lamp-beacon'])
+
 /**
  * Lens recipes. `rim` and `core` are linear radiance at the silhouette and facing the eye; `glass` is the unlit
  * lens (what you see when the lamp is off, or between the strikes of a failing tube).
@@ -121,8 +124,10 @@ function lens(ctx, name) {
 
     // 1 where the lens faces the eye, 0 at its silhouette. The outer third of the radius stays at the rim's
     // few units of pure hue (which survives any tone curve); inside it the lens climbs steeply to the core.
+    // Sodium, red and beacon lenses are mostly seen obliquely from the water, so their profile is wide: any view
+    // within about 70 degrees of the lens axis keeps a hot center inside the saturated rim. Peaks are unchanged.
     const facing = positionViewDirection.dot(normalView).abs().saturate()
-    const core = smoothstep(0.5, 0.97, facing).pow(3)
+    const core = WIDE_PROFILE.has(name) ? smoothstep(0.15, 0.8, facing).pow(1.5) : smoothstep(0.5, 0.97, facing).pow(3)
 
     // Prismatic ribs every 9 mm along the lens's own Y; gone once a rib is under two pixels wide.
     const ribCoord = positionGeometry.y.mul(1 / 0.009)

@@ -502,7 +502,8 @@ function concreteNodes(ctx, tiles, o) {
         // Tide marks: the ragged levels the water has stood at. Darker below each, a scum line, salt under it.
         const ragged = blot.r.sub(0.5).mul(0.3).add(run.b.sub(0.5).mul(0.16)).toVar()
         const levels = Array.isArray(ctx.layout?.hall?.stainLevels) ? ctx.layout.hall.stainLevels : [1.5, 6, 14]
-        const shades = [0.24, 0.17, 0.12]
+        // Light on purpose: the marks are a scum line and salt, not a second dark band over the wet foot.
+        const shades = [0.1, 0.08, 0.06]
         levels.slice(0, 3).forEach((level, i) => {
             // Standing water is dead level: the line barely wanders, its strength varies instead.
             const d = y.add(ragged.mul(0.14)).sub(level)
@@ -514,15 +515,8 @@ function concreteNodes(ctx, tiles, o) {
             color = mix(color, vec3(0.44, 0.43, 0.4), salt.mul(0.3).mul(wall))
         })
 
-        // The waterline now: soaked concrete wicking up from the water, and algae holding on in the splash zone.
-        const waterY = ctx.u?.waterLevel ?? float(ctx.layout?.hall?.waterLevel ?? 0.55)
-        const above = y.sub(waterY).add(ragged.mul(1.2)).toVar()
-        const soak = falloff(0.12, 1.0, above).toVar()
-        const algae = falloff(0.02, 0.8, above.add(run.g.sub(0.5).mul(0.5)))
-            .mul(smoothstep(0.25, 0.7, mottle.mul(0.2).add(blot.g.mul(0.45)).add(run.r.mul(0.35))))
-            .toVar()
-        color = mix(color, color.mul(vec3(0.34, 0.46, 0.22)).add(vec3(0.005, 0.01, 0.003)), algae.mul(0.8).mul(wall))
-        color = color.mul(soak.mul(0.18).oneMinus())
+        // The waterline band (soak, algae, the gloss of the splash zone) is render/shading.js's wetness model. It
+        // used to be drawn here as well, which darkened the foot of every pillar twice (critic round 1).
 
         // Silt on anything that faces up: fine brown mud in the hollows, thicker where the water stands.
         if (o.floor) {
@@ -532,8 +526,8 @@ function concreteNodes(ctx, tiles, o) {
             heightM = mix(heightM, heightM.mul(0.25), silt)
         }
 
-        wet = max(wet, max(soak, max(drip, damp.mul(0.45))))
-        roughness = roughness.add(lime.mul(0.12)).add(rust.mul(0.08)).sub(algae.mul(0.3).mul(wall))
+        wet = max(wet, max(drip, damp.mul(0.45)))
+        roughness = roughness.add(lime.mul(0.12)).add(rust.mul(0.08))
     }
 
     return { color, roughness: roughness.clamp(0.08, 1), heightM, wet: wet.clamp(0, 1) }

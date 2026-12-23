@@ -1091,7 +1091,7 @@ export const feature = {
                 (r) => isGeo(r.ring) && isGeo(r.vanes) && isGeo(r.hub) && isGeo(r.core),
                 () => ({ ...fallbackHeart(h.radius, h.depth), fallback: true }),
             )
-            const ring = addMesh('heart-ring', built.ring, mat('concrete'), { parent: group })
+            const ring = addMesh('heart-ring', built.ring, mat('metal-rust'), { parent: group })
             // The vanes turn, and a static shadow map cannot follow them.
             const vanes = addMesh('heart-vanes', built.vanes, mat('metal-rust'), { parent: group, cast: false })
             const hub = addMesh('heart-hub', built.hub, mat('metal-painted'), { parent: group, cast: false })
