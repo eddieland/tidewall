@@ -36,6 +36,8 @@ const REGISTRY = [
 export const FEATURE_IDS = REGISTRY.map(([id]) => id)
 
 const MAX_UPDATE_ERRORS = 3
+// Per-feature update times are smoothed over about twenty frames: browsers round the clock to 0.1 ms or worse.
+const UPDATE_MS_KEEP = 0.95
 
 const idList = (text) =>
     text
@@ -58,6 +60,8 @@ const message = (error) => (error instanceof Error ? error.message : String(erro
  * @property {number} ms         load + init time
  * @property {string | null} error
  * @property {object | null} feature  the module's `feature` export
+ * @property {number} updateMs      smoothed milliseconds spent in update() per frame (0 with no update)
+ * @property {number} updateLastMs  the same for the last frame only
  */
 
 export function createFeatures(ctx) {
@@ -85,10 +89,17 @@ export function createFeatures(ctx) {
         error: null,
         feature: null,
         updateErrors: 0,
+        updateMs: 0, // smoothed cost of this feature's update(), for the profiler
+        updateLastMs: 0,
     }))
     const byId = new Map(entries.map((entry) => [entry.id, entry]))
     /** Entries with an update function, in init order: the per-frame loop walks this and nothing else. */
     const updating = []
+    /**
+     * Wall-clock timing of the update loop, for the profiler only (nothing in the sim reads it). startMs is when
+     * this frame's update() began, which the profiler uses as the start of the frame's CPU work.
+     */
+    const timing = { startMs: 0, updateMs: 0, smoothedUpdateMs: 0 }
 
     function fail(entry, error, phase) {
         entry.state = 'failed'
@@ -163,9 +174,17 @@ export function createFeatures(ctx) {
 
         /** Per frame, in init order. A feature that throws three times is switched off; the others carry on. */
         update(dt) {
+            // One clock read per feature: each update is timed from the end of the one before it. Costs well
+            // under a microsecond a feature and allocates nothing.
+            let lastMs = performance.now()
+            timing.startMs = lastMs
             for (let i = 0; i < updating.length; i++) {
                 const entry = updating[i]
-                if (!entry.enabled) continue
+                if (!entry.enabled) {
+                    entry.updateLastMs = 0
+                    entry.updateMs *= UPDATE_MS_KEEP
+                    continue
+                }
                 try {
                     entry.feature.update(ctx, dt)
                 } catch (error) {
@@ -173,8 +192,17 @@ export function createFeatures(ctx) {
                     if (entry.updateErrors >= MAX_UPDATE_ERRORS) fail(entry, error, 'update')
                     else console.error(`[feature:${entry.id}] update threw (${entry.updateErrors})`, error)
                 }
+                const nowMs = performance.now()
+                entry.updateLastMs = nowMs - lastMs
+                entry.updateMs = entry.updateMs * UPDATE_MS_KEEP + entry.updateLastMs * (1 - UPDATE_MS_KEEP)
+                lastMs = nowMs
             }
+            timing.updateMs = lastMs - timing.startMs
+            timing.smoothedUpdateMs = timing.smoothedUpdateMs * UPDATE_MS_KEEP + timing.updateMs * (1 - UPDATE_MS_KEEP)
         },
+
+        /** { startMs, updateMs, smoothedUpdateMs } of the update loop (a live object: read, do not write). */
+        timing,
 
         /** Every entry in init order (live objects: read, do not write). For the X-ray panel and the profiler. */
         list: () => entries,

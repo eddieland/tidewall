@@ -60,7 +60,12 @@ export const feature = {
             .sort((a, b) => a.d - b.d)
             .slice(0, MAX_POINT_LIGHTS)
         for (const { lamp } of nearest) {
-            const light = new THREE.PointLight(new THREE.Color().fromArray(lamp.color), 30 * (lamp.intensity ?? 1), 26, 2)
+            const light = new THREE.PointLight(
+                new THREE.Color().fromArray(lamp.color),
+                30 * (lamp.intensity ?? 1),
+                26,
+                2,
+            )
             light.name = `post-lamps-pool-${lamp.id}`
             readVec3(lamp.pos, light.position)
             light.position.y -= 0.4
