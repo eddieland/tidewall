@@ -1,14 +1,13 @@
 # TIDEWALL: plan, decisions and contract
 
 Working notes for the fps-showpiece prototype. The orchestrator keeps this file current; every agent reads it before
-touching code. It is the single source of truth for the plan, the decisions taken while the owner was asleep, and the
+touching code. It is the single source of truth for the plan, the decisions taken along the way, and the
 contract between modules.
 
 ## Mission
 
 A first-person WebGPU tech demo in three.js r187 (WebGPURenderer + TSL) that makes a graphics engineer say "no way that
-is a browser". A separate project from cutaway: everything lives in `prototypes/fps-showpiece/`, nothing else in the
-repo changes, one long-lived branch, one draft PR titled `PROTOTYPE, DO NOT MERGE`, never merged.
+is a browser". It began as a prototype on a branch of `eddieland/cutaway` and moved here on Dec 23.
 
 Owner's working rules: never stop to ask (take the sensible default, write it down under Decisions); cut scope before
 polish; the build runs at every commit; order by wow (one stunning finished scene first, then the journey around it);
@@ -54,8 +53,7 @@ next phase starts.
 
 - D1 Plain JavaScript ES modules, no TypeScript: twenty agents move faster and the real gate is running the shaders on a
   WebGPU adapter, which types cannot do.
-- D2 No install in this folder while developing here: Node and Vite resolve `three`, `vite` and `playwright` from the
-  repo root `node_modules`. `package.json` still declares them (three pinned to 0.187.0) so the folder stands alone.
+- D2 The dependencies are `three` (pinned to 0.187.0), and Vite and Playwright for the tools.
 - D3 Verification uses headless Chromium with `--enable-unsafe-webgpu`, which gives a real WebGPU device on the
   SwiftShader software adapter (compute, storage buffers and timestamp queries included). It proves shaders compile and
   what is drawn, never how fast. Frame cost is reasoned about, then guarded by the profiler and auto scaling.
@@ -65,9 +63,7 @@ next phase starts.
   raymarch. Screen-space GI/AO/SSR layer on top by tier.
 - D5 Every technique is a **feature module** loaded through a registry with try/catch: a failure disables that feature,
   shows a toast, and the frame still renders. No black screens.
-- D6 Root CI lints this folder with cutaway's strict TypeScript rules. The prototype does not chase that gate (it is a
-  different project and must not edit root config); the draft PR may show red. Formatting follows the root oxfmt config
-  where cheap.
+- D6 No linter is set up yet. CI builds the demo.
 - D7 Stop time (owner, restated mid-run): after 06:45 UTC on Dec 23 no new work or agents start; push, leave the PR
   clear, summarise by 07:15 UTC. The target by then is one finished scene that runs (the Pillar Hall); the rest of the
   journey becomes follow-up tasks.
@@ -108,7 +104,7 @@ src/ui/                    hud.js, profiler.js, photomode.js, xray.js
 ```
 
 One owner per file per phase. Extend another owner's API by asking for it in your final report, not by editing their
-file. Never edit files outside `prototypes/fps-showpiece/`. Agents do not run git commands that change state.
+file. Agents do not run git commands that change state.
 
 ### Imports
 
@@ -332,5 +328,4 @@ Each is sized for its own fresh session. Ordered by how much it adds for the own
 9. **Judge the unjudged.** Critics saw six shots at 640x360. Seven hero shots (`hall-shaft`, `hall-overview`,
    `hall-catwalk`, `hall-camp`, `hall-lamplighter`, `hall-lift`, and the Heart close up) and everything in motion are
    unreviewed.
-10. **Root CI.** The repo's oxlint rules are for strict TypeScript and flag this plain-JavaScript folder; only a nested
-    config inside the folder or moving the prototype out would make that check green.
+10. **Lint.** No linter or formatter is set up.
