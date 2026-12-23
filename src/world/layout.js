@@ -549,7 +549,7 @@ lamp('lamp-tube-vestibule', 'tube', [HERO_X, 8.8, 88], [0, -1, 0], { flicker: 0.
         const y = HEART.y + Math.sin(a) * (HEART.radius + 1.3)
         if (y < 1) continue
         i++
-        lamp(`lamp-red-heart-${i}`, 'red', [x, y, -82.6], [0, 0, 1], { pulse: 0.5, intensity: 0.85, range: 9 })
+        lamp(`lamp-red-heart-${i}`, 'red', [x, y, -82.6], [0, 0, 1], { pulse: 0.5, intensity: 0.55, range: 7 })
     }
 }
 lamp('lamp-red-sump-w', 'red', [HX0 - 1, 1.0, -77.8], [0, 0, 1], { intensity: 0.4, range: 8 })

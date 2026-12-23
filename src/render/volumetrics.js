@@ -309,7 +309,7 @@ export const feature = {
             haloCount: uniform(haloCount, 'int'), // lamps with an analytic halo; 0 switches them off
             ambient: uniform(2.0), // multiplies the never-black storm-blue floor (MIN_INSCATTER)
             stormGlow: uniform(2.4), // shafts with no lightning
-            flashGain: uniform(9), // shafts at ctx.u.lightning = 1
+            flashGain: uniform(40), // shafts at ctx.u.lightning = 1: a strike has to clip under the grate
             flashAmbient: uniform(0.012), // the hall's air lifts a little in a flash; the shafts carry it
             shaftMist: uniform(0.014), // rain mist inside the shafts, 1/m of extra scattering
             barPeriodM: uniform(1), // grate bars run along Z, one every barPeriodM
@@ -440,9 +440,9 @@ export const feature = {
             const L = u.lightningDir
             const fall = max(ceilingY.sub(posW.y), 0)
             const q = posW.xz.add(L.xz.mul(fall.div(max(L.y, 0.05))))
-            // Penumbra: the storm sky is a wide source, so edges soften with the fall: 0.3 m at the grate, about
-            // 2.9 m at the water. Any narrower and a shaft seen edge-on reads as a pane of glass.
-            const soft = fall.mul(0.12).add(0.3)
+            // Penumbra: the storm sky is a wide source, so edges soften with the fall: 0.6 m at the grate, about
+            // 4.6 m after 20 m of fall. Any narrower and a shaft seen edge-on reads as a pane of glass.
+            const soft = fall.mul(0.2).add(0.6)
             const mask = float(0).toVar()
             for (let i = 0; i < grates.length; i++) {
                 const rect = uGrates.element(i)

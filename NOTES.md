@@ -45,8 +45,8 @@ next phase starts.
       rain, sky and lightning, GPU instancing (12 agents)
 - [x] P2-lite Game layer in the hall: player, weapon, Lamplighters, audio, HUD, photo mode + X-ray, profiler + auto
       scaling (7 agents, running beside P1B on disjoint files)
-- [ ] P1C Critic rounds on hall captures (composition, light, believability, artifacts), fixes by file owner
-- [ ] P5 Single-file build, README, private publish, follow-up list
+- [x] P1C Critic rounds on hall captures (composition, light, believability, artifacts), fixes by file owner
+- [x] P5 Single-file build, README, private publish, follow-up list
 - Deferred to follow-up sessions by the 06:45 stop: P3 the journey's other zones, the director and the Surge set piece;
   destructibles; cloth; the meshlet pipeline.
 
@@ -291,7 +291,40 @@ the software adapter, an art lead turns the findings into per-owner tasks, one f
 |       |                    |                     | surfaces; flash lights all the air; matte dry surfaces; flat shafts |
 | 2     | `captures/round-2` | 4.5 to 7.5          | Blacks fixed, cyan flood gone. Open: lightning is even blue haze,   |
 |       |                    |                     | hard flat shafts, sodium fog over-bright, the Heart shot is flat    |
+| 3     | `captures/round-3` | 5.5 to 8            | Heart and lightning frames recovered. Open: flash too weak, hard    |
+|       |                    |                     | shaft edges, no lamp streaks at the entry, sodium fog on pillar     |
+| 4     | `captures/round-4` | judged only         | Final state after round-3 fixes; findings go to the follow-ups      |
 
 ## Follow-ups
 
-Collected as the work proceeds; listed in the final summary.
+Each is sized for its own fresh session. Ordered by how much it adds for the owner.
+
+1. **Real-GPU pass.** Nothing here has run on a GPU. On an RTX 5090 and an M1: read the profiler, fix what the software
+   adapter could not show (frame times, TRAA ghosting, fog crawl, LOD pops, water sim in motion, pointer lock, audio by
+   ear), tune `src/core/tiers.js`, and check HDR output on an OLED. The builders' own estimates put the high tier at 14
+   to 21 ms on an M1, over budget; the planar mirror pass (doubles draws) is the first suspect.
+2. **The Surge set piece.** `src/game/setpiece.js` and `director.js` are stubs. The data is ready (`layout.gate`,
+   `layout.lift`, `layout.heart.cores`), the water follows `ctx.u.waterLevel`, the player swims above 1.4 m, and
+   `ctx.u.surge` already drives a hall-wide swell. Build: three Heart cores to destroy, the gate burst, a bore wave, the
+   140 m run, the lift ride.
+3. **Screen-space GI, AO and SSR.** `post.js` has the slot and the tier flags exist, but `ssgi`, `ao` and `ssr` from
+   three r187 are not wired in. Also resolve `high.traa` (tier says TRAA, post runs FXAA) and make `tier.planar` a
+   number.
+4. **The journey.** Spillway exterior, descent corridors, pump gallery and dawn exist only as coarse zones in
+   `layout.js`. Needs one light grid per zone (the grid covers the hall only), rain boxes for open sky, a water mask
+   beyond the hall, and the director to pace ten minutes.
+5. **Destructibles.** `src/sim/destruct.js` is a stub. Voronoi glass panels and gauges, lamps that can be shot out
+   (needs per-instance hide in the world batches and a cheaper `shadows.refresh`, which today redraws a 4096 map).
+6. **Cloth.** `src/sim/cloth.js` is a stub; the kit's tarp mesh already has a grid sized for a compute Verlet sim.
+7. **Virtual geometry for real.** Today it is per-instance compute frustum culling plus four discrete LODs (59k triangle
+   pillars at LOD 0). Try r187's `MeshletDrawingPipeline`, add Hi-Z occlusion, and fix the mirror pass reusing the main
+   camera's cull (lamp heads above the frame vanish from reflections).
+8. **Critics' deferred findings** (rounds 1 to 3): a real shadow-casting light for the nearest sodium lamp, cavity AO
+   from vertex color in `surface()`, props in the light grid occupancy, shadows for cone lights and halos in the fog,
+   thicker cables, Heart core emissive falloff, highlight desaturation for pure red, percentile auto exposure, depth of
+   field for photo mode, baffle and plinth detail at the waterline, rain and mist on the no-reflect layer.
+9. **Judge the unjudged.** Critics saw six shots at 640x360. Seven hero shots (`hall-shaft`, `hall-overview`,
+   `hall-catwalk`, `hall-camp`, `hall-lamplighter`, `hall-lift`, and the Heart close up) and everything in motion are
+   unreviewed.
+10. **Root CI.** The repo's oxlint rules are for strict TypeScript and flag this plain-JavaScript folder; only a nested
+    config inside the folder or moving the prototype out would make that check green.

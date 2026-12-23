@@ -1042,13 +1042,18 @@ function pickLamps(s, x, y, z, fx, fz, levelM, dt) {
     const fl = Math.hypot(fx, fz) || 1
     s.lampDist.fill(Infinity)
     s.lampPick.fill(-1)
+    // From a landing the eight slots all went to the landing's own short-range tubes and markers, whose glints sit
+    // under the deck, and no hall lamp got a streak. Eyes 2 to 6 m above the water rank short-range fixtures last.
+    const ht = Math.min(1, Math.max(0, (y - levelM - 2) / 4))
+    const high = ht * ht * (3 - 2 * ht)
     for (let i = 0; i < s.lamps.length; i++) {
         const p = s.lamps[i].pos
         const dx = p[0] - x
         const dz = p[2] - z
         const along = (dx * fx + dz * fz) / fl
         const across = Math.abs(dx * fz - dz * fx) / fl
-        const d = across + (along > 0 ? along * 0.22 : -along * 1.5)
+        const d =
+            across + (along > 0 ? along * 0.22 : -along * 1.5) + high * Math.max(0, 12 - (s.lamps[i].range ?? 20)) * 5
         if (d >= s.lampDist[n - 1]) continue
         let k = n - 1
         while (k > 0 && s.lampDist[k - 1] > d) {
