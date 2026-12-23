@@ -42,12 +42,13 @@ next phase starts.
 - [x] P0 Research and API scouting: `research/*.md`
 - [x] P1A Skeleton (boot, context, feature registry, capture tool) and level layout data
 - [ ] P1B Hero scene, the Pillar Hall: shading + light grid, materials, kit, world build, post, volumetrics, water,
-      rain, sky and lightning
-- [ ] P1C Critic rounds 1 and 2 on the hero scene, fixes
-- [ ] P2 Game layer: player, weapon, destructibles, Lamplighters, audio, HUD, debris, cloth
-- [ ] P3 Journey: remaining zones, director, the Surge set piece
-- [ ] P4 Tools: tiers and auto scaling, profiler, photo mode, X-ray, failure handling, GPU culling upgrade
-- [ ] P5 Critic rounds 3 and 4+, single-file build, README, private publish, follow-up list
+      rain, sky and lightning, GPU instancing (12 agents)
+- [ ] P2-lite Game layer in the hall: player, weapon, Lamplighters, audio, HUD, photo mode + X-ray, profiler + auto
+      scaling (7 agents, running beside P1B on disjoint files)
+- [ ] P1C Critic rounds on hall captures (composition, light, believability, artifacts), fixes by file owner
+- [ ] P5 Single-file build, README, private publish, follow-up list
+- Deferred to follow-up sessions by the 06:45 stop: P3 the journey's other zones, the director and the Surge set piece;
+  destructibles; cloth; the meshlet pipeline.
 
 ## Decisions
 
@@ -146,7 +147,7 @@ ctx.backend                             'webgpu' | 'webgl2'
 ctx.caps                                { compute, timestamp, hdr, float32Filterable }
 ctx.tier                                { name: 'ultra'|'high'|'low', level: 2|1|0, ...numbers } from core/tiers.js
 ctx.params                              URLSearchParams
-ctx.time                                { t, dt, frame } sim seconds; use this, never Date.now()
+ctx.time                                { t, dt, frame, scale, realDt } sim seconds; dt is 0 when photo mode pauses
 ctx.rng(seed)                           seeded generator: () => float in [0, 1)
 ctx.events                              on(name, fn), off(name, fn), emit(name, payload)
 ctx.u                                   shared TSL uniforms (below)
@@ -160,7 +161,8 @@ Shared uniforms `ctx.u` (TSL `uniform()` nodes, created by the skeleton, usable 
 piece), `playerPos` (vec3), `flashlight` (0|1), `debugView` (int), `xraySplit` (0..1).
 
 Events: `lightning {power, dir}`, `shot {origin, dir}`, `impact {pos, normal, kind, power}`, `explode {pos, power}`,
-`splash {pos, power}`, `break {id, pos}`, `zone {name}`, `objective {text}`, `feature:failed {id, error}`.
+`splash {pos, power}`, `break {id, pos}`, `step {pos, surface, speed}`, `caption {text, seconds}`, `player:hurt`,
+`enemy:alert`, `enemy:death`, `zone {name}`, `objective {text}`, `feature:failed {id, error}`.
 
 API slots (default no-ops exist; the owner replaces them in `init`):
 
