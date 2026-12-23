@@ -47,6 +47,7 @@ In play (the same list as the in-game card, H or Tab):
 | Space         | Jump                                                     |
 | C             | Crouch                                                   |
 | F             | Flashlight                                               |
+| L             | Station log: what changed (title card and pause)         |
 | V             | Free camera (noclip): W A S D, Q down, E or Space up     |
 | P             | Photo mode                                               |
 | X             | X-ray panel                                              |

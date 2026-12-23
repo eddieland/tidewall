@@ -4,7 +4,8 @@
 // read from ctx.api.player / ctx.api.weapon, the objective ('objective' { text }), captions ('caption'
 // { text, seconds, speaker }), a damage vignette ('player:hurt' { amount }), a soft amber edge pulse on
 // 'enemy:alert', a controls card (H toggles, Tab holds) and a pause panel (Escape or pointer-lock loss) with the
-// tier selector and the technique list from ctx.features.list().
+// tier selector and the technique list from ctx.features.list(). Both the title card and the pause panel lead to the
+// station log (stationlog.js; L opens it).
 //
 // URL: ?hud=0 hides everything. In capture mode the HUD is hidden unless ?hud=1 (the in-game HUD, with
 // stand-in readouts where the player or weapon feature is absent), ?hud=title, pause, controls, hurt or dead.
@@ -14,6 +15,8 @@
 //
 // Everything animated runs on prebuilt Web Animations (cancel + play), so update() only compares numbers and
 // writes the DOM when one of them changed. UI timers use ctx.time.realDt; the ambient script uses sim time.
+
+import { createStationLog } from './stationlog.js'
 
 const STYLE = `
 .tw-hud {
@@ -442,6 +445,13 @@ function build(ctx) {
     const relock = el('div', 'tw-relock tw-hide', 'Click to take control')
     root.append(low, hurt.node, alert.node, game, relock, controls, pause, title)
 
+    // What changed lately: a way in on the title card and at the foot of the pause panel, if the build knew.
+    const log = createStationLog(root)
+    if (log) {
+        title.append(log.door())
+        foot.append(log.door())
+    }
+
     return {
         root,
         game,
@@ -476,6 +486,7 @@ function build(ctx) {
         techList,
         title,
         relock,
+        log,
     }
 }
 
@@ -699,6 +710,10 @@ export const feature = {
                 // Tab would walk the browser's focus out of the canvas.
                 event.preventDefault()
                 s.tabDown = true
+                return
+            }
+            if (event.code === 'KeyL' && (!s.entered || s.paused)) {
+                dom.log?.open()
                 return
             }
             if (!s.entered) {
