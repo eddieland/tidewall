@@ -615,6 +615,18 @@ async function controller() {
         await pad('button', i, 0)
         await t.frames(3)
     }
+    // With the station log open on the title card, a button turns its pages or closes it, and does not start the game.
+    await t.page.locator('.tw-title .tw-log-door').tap()
+    await pad('plug', true)
+    await t.frames(3)
+    await tap(13)
+    const scrolled = await t.page.evaluate(() => document.querySelector('.tw-log-list')?.scrollTop)
+    t.check(scrolled > 0, 'the d-pad scrolls the station log')
+    await tap(1)
+    const still = await t.page.evaluate(() => [!!document.querySelector('.tw-log'), window.__ctx.api.hud.entered])
+    t.check(still.join() === 'false,false', 'B closes it, and the title card is still there')
+    await pad('plug', false)
+    await t.frames(3)
     await t.page.tap('.tw-title')
     await t.frames(4)
     const f = await fingers(t)

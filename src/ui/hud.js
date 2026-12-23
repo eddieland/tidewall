@@ -214,6 +214,7 @@ const STYLE = `
 .tw-touch .tw-title-head { left: var(--l); right: var(--r); top: calc(var(--t) + 0.6em); gap: 2em; }
 .tw-touch .tw-title > .tw-log-door { left: var(--l); top: calc(var(--t) + 2.6em); }
 .tw-more .tw-log-door { margin-top: 0.7em; }
+.tw-touch .tw-log-door kbd, .tw-pad .tw-log-door kbd { display: none; }
 .tw-touch .tw-title-block { left: max(var(--l), 6vw); bottom: 26%; }
 .tw-touch .tw-title-foot { right: var(--r); bottom: calc(var(--b) + 0.2em); }
 .tw-touch .tw-pause { padding: var(--t) var(--r) var(--b) var(--l); }
@@ -634,13 +635,24 @@ function speak(s, mode) {
     )
 }
 
+/** The station log with a controller, if it is open: the d-pad scrolls it, any other button closes it. */
+function readBook(s) {
+    const book = s.dom.root.querySelector('.tw-log')
+    if (!book) return false
+    const { input } = s.ctx
+    const step = (input.pressed('Pad13') ? 1 : 0) - (input.pressed('Pad12') ? 1 : 0)
+    if (step !== 0) book.querySelector('.tw-log-list').scrollBy({ top: step * 90 })
+    else if (anyPadButton(input)) book.close()
+    return true
+}
+
 /** The pause panel with a controller: up and down walk through it, left and right turn a slider. */
 function navigate(s) {
     const { ctx, dom } = s
     const { input } = ctx
-    const book = dom.root.querySelector('.tw-log')
-    if (input.pressed('Pad1')) return book ? book.close() : setPaused(s, false)
-    const items = [...(book ?? dom.pause).querySelectorAll('button, input')].filter((node) => node.offsetParent !== null)
+    if (readBook(s)) return
+    if (input.pressed('Pad1') || input.pressed('Pad9')) return setPaused(s, false)
+    const items = [...dom.pause.querySelectorAll('button, input')].filter((node) => node.offsetParent !== null)
     if (items.length === 0) return
     const at = items.indexOf(document.activeElement)
     const step = (input.pressed('Pad13') ? 1 : 0) - (input.pressed('Pad12') ? 1 : 0)
@@ -954,15 +966,13 @@ export const feature = {
         if (!s.entered) {
             // Another feature's click handler may have taken the lock first: that is an entry too.
             if (locked) enterGame(s, false)
-            if (s.mode === 'gamepad' && anyPadButton(ctx.input)) enterGame(s, true)
+            if (s.mode === 'gamepad' && !readBook(s) && anyPadButton(ctx.input)) enterGame(s, true)
             s.wasLocked = locked
             return
         }
         if (s.mode === 'gamepad') {
-            if (ctx.input.pressed('Pad9')) {
-                dom.root.querySelector('.tw-log')?.close()
-                setPaused(s, !s.paused)
-            } else if (s.paused) navigate(s)
+            if (s.paused) navigate(s)
+            else if (ctx.input.pressed('Pad9')) setPaused(s, true)
         }
 
         // Pause on the edge of losing pointer lock, after a beat in which a panel that took the mouse on purpose
