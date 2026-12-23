@@ -1,12 +1,10 @@
 import { defineConfig } from 'vite'
 
-// three, vite and playwright resolve from the repo-root node_modules (NOTES.md D2), so the dev server must be
-// allowed to serve files above this folder, and nothing is pre-bundled: parallel dev servers (one per capture
-// run) would otherwise race on the shared dependency cache.
+// Nothing is pre-bundled: parallel dev servers (one per capture run) would otherwise race on the shared
+// dependency cache.
 export default defineConfig({
     root: '.',
     base: './',
-    server: { fs: { strict: false } },
     optimizeDeps: { noDiscovery: true, include: [] },
     build: {
         target: 'esnext',

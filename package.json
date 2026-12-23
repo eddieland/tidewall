@@ -1,8 +1,8 @@
 {
-  "name": "fps-showpiece",
-  "version": "0.0.0",
+  "name": "tidewall",
+  "version": "0.1.0",
   "private": true,
-  "description": "TIDEWALL: a first-person WebGPU tech demo in three.js r187 + TSL. Prototype, do not merge.",
+  "description": "A first-person WebGPU tech demo in three.js: a flooded concrete cistern under a sea wall, at night, in a typhoon.",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -10,7 +10,9 @@
     "build:single": "node tools/build-single.mjs",
     "preview": "vite preview",
     "capture": "node tools/capture.mjs",
-    "smoke": "node tools/smoke.mjs"
+    "smoke": "node tools/smoke.mjs",
+    "check:audio": "node src/audio/check.mjs",
+    "verify": "npm run build && npm run check:audio"
   },
   "dependencies": {
     "three": "0.187.0"
@@ -18,5 +20,8 @@
   "devDependencies": {
     "playwright": "1.63.0",
     "vite": "8.4.3"
+  },
+  "engines": {
+    "node": ">=22.18"
   }
 }

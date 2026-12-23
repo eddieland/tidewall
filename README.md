@@ -1,7 +1,7 @@
 # TIDEWALL
 
 A first-person WebGPU tech demo in three.js r187 (WebGPURenderer and TSL), written in plain JavaScript modules. A
-prototype that lives in this repository for safekeeping; it is not part of Cutaway and is not meant to be merged.
+prototype: one finished scene of a longer planned journey.
 
 The setting is Tidewall Station 9: a flood-control cistern under a sea wall, at night, in a typhoon. The pumps have
 failed and the water is rising. What is built is one scene, the Pillar Hall: forty 22 m concrete pillars standing in
@@ -18,7 +18,7 @@ Chrome or Edge with WebGPU is recommended. Without WebGPU the demo falls back to
 (no compute: analytic water, stateless rain, no burst particles).
 
 ```sh
-npm install            # in this folder; inside the cutaway checkout the root node_modules already serves
+npm install
 npm run dev            # Vite dev server, then open the printed URL
 npm run build          # static folder in dist/ (index.html and one script)
 npm run build:single   # the same, plus dist/tidewall.html: one self-contained file, about 1.4 MB
