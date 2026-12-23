@@ -4,7 +4,8 @@
 // layers, a scale cue in every wide, a reflection under every lamp, and most of the frame left dark.
 //
 // Timing contracts the shots rely on:
-//   - the sky flashes for t in [29.9, 30.3] ('hall-lightning' is taken at t = 30.0); no other shot sits in a flash
+//   - the sky flashes for t in [29.9, 30.3]; the hero strike starts at 29.86 and its main stroke peaks at 30.04
+//     (sky.js: offset 0.14 + rise 0.04), so 'hall-lightning' is taken at t = 30.06; no other shot sits in a flash
 //   - lamplighter-1 starts its loop (phase 0) at path[0] = [7, 6.5, 42], inside the entry rain shaft, so the
 //     'hall-lamplighter' frame at t = 0 finds it there
 
@@ -82,7 +83,7 @@ export const shots = [
     {
         name: 'hall-heart',
         zone: 'hall',
-        pos: [7.6, EYE, -45],
+        pos: [7.0, EYE, -45],
         look: [7, 8.6, -84],
         fov: 58.7,
         t: 6,
@@ -143,10 +144,10 @@ export const shots = [
     {
         name: 'hall-lightning',
         zone: 'hall',
-        pos: [-5, 0.9, -6],
-        look: [-1, 28, 52],
+        pos: [-5, 0.9, -8.5],
+        look: [-6, 28, 52],
         fov: 68,
-        t: 30.0,
+        t: 30.06,
         note:
             'A lightning frame (the sky flashes for t in [29.9, 30.3]). Low in the water at mid floor, tilted 25 ' +
             'degrees up the hall: a grate opening, the coffers and the capitals in the upper half, the nearest ' +

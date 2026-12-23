@@ -289,6 +289,8 @@ the software adapter, an art lead turns the findings into per-owner tasks, one f
 | ----- | ------------------ | ------------------- | ------------------------------------------------------------------- |
 | 1     | `captures/round-1` | 3 to 7.5            | Lifted, tinted blacks; cyan flood at the entry; fog brighter than   |
 |       |                    |                     | surfaces; flash lights all the air; matte dry surfaces; flat shafts |
+| 2     | `captures/round-2` | 4.5 to 7.5          | Blacks fixed, cyan flood gone. Open: lightning is even blue haze,   |
+|       |                    |                     | hard flat shafts, sodium fog over-bright, the Heart shot is flat    |
 
 ## Follow-ups
 

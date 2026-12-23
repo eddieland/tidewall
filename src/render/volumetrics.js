@@ -301,20 +301,20 @@ export const feature = {
             groundDensity: uniform(0.035), // extra extinction at the water line, 1/m
             groundHeightM: uniform(2.5), // scale height of the ground layer
             wispiness: uniform(1), // 0 = an even layer, 1 = broken into drifting wisps
-            lampGain: uniform(0.2), // light grid -> in-scatter
-            lampFloor: uniform(0.12), // linear part of the lamp response (the far wash)
+            lampGain: uniform(0.15), // light grid -> in-scatter
+            lampFloor: uniform(0.06), // linear part of the lamp response (the far wash)
             lampBoost: uniform(haloCount > 0 ? 1 : 2), // part that grows with irradiance (the pools)
-            haloGain: uniform(1), // analytic lamp halos
+            haloGain: uniform(0.7), // analytic lamp halos
             haloHaze: uniform(0.002), // extra scattering around a lamp (dust, spray), 1/m
             haloCount: uniform(haloCount, 'int'), // lamps with an analytic halo; 0 switches them off
             ambient: uniform(2.0), // multiplies the never-black storm-blue floor (MIN_INSCATTER)
-            stormGlow: uniform(1.8), // shafts with no lightning
+            stormGlow: uniform(2.4), // shafts with no lightning
             flashGain: uniform(9), // shafts at ctx.u.lightning = 1
-            flashAmbient: uniform(0.05), // the hall's air lifts a little in a flash; the shafts carry it
-            shaftMist: uniform(0.02), // rain mist inside the shafts, 1/m of extra scattering
+            flashAmbient: uniform(0.012), // the hall's air lifts a little in a flash; the shafts carry it
+            shaftMist: uniform(0.014), // rain mist inside the shafts, 1/m of extra scattering
             barPeriodM: uniform(1), // grate bars run along Z, one every barPeriodM
             barDuty: uniform(0.26), // fraction of the opening the bars block
-            beamGain: uniform(15), // dynamic cone lights
+            beamGain: uniform(7), // dynamic cone lights
             beamHaze: uniform(0.004), // extra scattering so a beam shows in the thinnest air
             maxOpacity: uniform(0.9), // cap, so far lamps and silhouettes survive (the INSIDE trick)
             // Rotate the jitter every frame. Only right when post resolves temporally (update() follows post's
@@ -440,9 +440,9 @@ export const feature = {
             const L = u.lightningDir
             const fall = max(ceilingY.sub(posW.y), 0)
             const q = posW.xz.add(L.xz.mul(fall.div(max(L.y, 0.05))))
-            // Penumbra: the storm sky is a wide source, so edges soften with the fall, but stay crisp enough
-            // to read as shafts.
-            const soft = fall.mul(0.05).add(0.12)
+            // Penumbra: the storm sky is a wide source, so edges soften with the fall: 0.3 m at the grate, about
+            // 2.9 m at the water. Any narrower and a shaft seen edge-on reads as a pane of glass.
+            const soft = fall.mul(0.12).add(0.3)
             const mask = float(0).toVar()
             for (let i = 0; i < grates.length; i++) {
                 const rect = uGrates.element(i)
@@ -450,8 +450,11 @@ export const feature = {
                 const inner = min(local, rect.zw.sub(q))
                 // The edge is widened by the step's footprint as well (a box filter over the step), so a far
                 // shaft marched in 5 m steps has a soft edge and not a noisy one.
-                const ramp = inner.add(footprint.mul(0.5)).div(footprint.add(soft))
-                const inside = saturate(ramp.x).mul(saturate(ramp.y))
+                // The ramp is centered on the opening's edge, so a wider penumbra does not shrink the shaft.
+                const ramp = saturate(inner.add(footprint.mul(0.5)).add(soft.mul(0.5)).div(footprint.add(soft)))
+                // Smoothstep-shaped: a linear ramp has a kink at each end that the eye finds as a ruled line.
+                const eased = ramp.mul(ramp).mul(ramp.mul(-2).add(3))
+                const inside = eased.x.mul(eased.y)
                 // Bars along Z every barPeriodM, cross beams along X every 4 periods.
                 const bars = (coord, period, duty, fp) => {
                     const phaseX = abs(fract(coord.div(period)).sub(0.5)).mul(2) // 1 at a bar's center line
@@ -532,7 +535,12 @@ export const feature = {
                     )
                     const lamps = grid.mul(shaped).mul(params.lampGain)
                     const gobo = stormGobo(pos, rate.mul(ds))
-                    const storm = stormLight.mul(gobo).mul(stormPhase)
+                    // Hotter at the grate than at the water: the rain and haze spend the light on the way down.
+                    const shaftHeight = saturate(pos.y.sub(u.waterLevel).div(max(ceilingY.sub(u.waterLevel), 0.1)))
+                    const storm = stormLight
+                        .mul(gobo)
+                        .mul(stormPhase)
+                        .mul(mix(0.45, 1.0, shaftHeight))
                     // Albedo 0.92 on the air's own scattering; the rain mist only exists where the rain falls.
                     const source = lamps
                         .add(floorLight)
@@ -641,7 +649,8 @@ export const feature = {
                                 const d = sqrt(d2)
                                 const w = toPos.div(max(d, 1e-4))
                                 const cosAngle = dot(w, axis)
-                                const radial = smoothstep(cosHalf, mix(cosHalf, float(1), 0.45), cosAngle)
+                                // A gradient across most of the cone's width: a narrow edge makes a solid bar.
+                                const radial = smoothstep(cosHalf, mix(cosHalf, float(1), 0.85), cosAngle)
                                 const fade = saturate(float(1).sub(d2.div(range.mul(range))))
                                 const irradiance = radial.mul(fade).mul(fade).div(d2.add(0.35))
                                 const sigma = densityAt(pos, null).add(params.beamHaze)

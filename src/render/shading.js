@@ -52,10 +52,10 @@ const STORM_COLOR = new THREE.Color(0.5, 0.68, 1.0)
 const STORM_BASE = 0.1
 const STORM_FLASH = 14
 /**
- * The grid's storm channel has no line of sight test, so in a flash it gets about a quarter of the key: the
- * blaze belongs under the grates, where the shadow-mapped key puts it, and the pillars stay black.
+ * The grid's storm channel has no line of sight test, so in a flash it gets about a twentieth of the key: the
+ * blaze belongs under the grates, where the shadow-mapped key puts it, and the pillars stay black slabs.
  */
-const STORM_GRID_FLASH = 3.5
+const STORM_GRID_FLASH = 0.8
 /** The storm channel of the grid is the bounce off the lit patches; this lifts its resting level to a faint fill. */
 const STORM_GRID_BASE = 1.4
 // The flashlight falls off as 1 / d, not 1 / d²: physically wrong, but the floor at your feet does not blow out
@@ -68,11 +68,15 @@ const FLASH_UNIT = 9 * Math.PI // intensity 1 = reads 1.0 on white at 3 m, like 
 const FLAT_FILL = new THREE.Vector3(0.05, 0.06, 0.075)
 
 /** A real lamp has a lens; the grid's specular lobe never gets sharper than this roughness. */
-const GRID_SPEC_MIN_ROUGHNESS = 0.25
+const GRID_SPEC_MIN_ROUGHNESS = 0.2
 /** The grid's specular lobe is clamped to this many times the diffuse irradiance at the point. */
-const GRID_SPEC_MAX_OVER_DIFFUSE = 3
+const GRID_SPEC_MAX_OVER_DIFFUSE = 5
 /** Roughness of a run of water down a wall: low enough to draw a broken highlight under a lamp. */
-const DRIP_ROUGHNESS = 0.28
+const DRIP_ROUGHNESS = 0.18
+/** The tide band: how far above the water it fades out, how much it darkens, and the roughness it is capped at. */
+const TIDE_TOP_M = 1.0
+const TIDE_DARKEN = 0.45
+const TIDE_ROUGHNESS = 0.15
 /** Albedo of "the world seen in a reflection": turns the grid's irradiance into reflected radiance. */
 const GRID_REFLECT_ALBEDO = 0.4
 
@@ -352,9 +356,13 @@ export const feature = {
             const drip = smoothstep(float(0.58).sub(runWidth), float(0.86).add(runWidth), runLevel)
                 .mul(upness.abs().oneMinus())
                 .mul(rain)
-            // The tide band: everything from below the water to about half a meter above it, with a ragged top.
+            // The tide band: everything from below the water to about a meter above it, with a ragged top, so a
+            // wall soaks into the water and does not cut it with a clean line.
             const aboveWaterM = positionWorld.y.sub(u.waterLevel).add(run.b.sub(0.5).mul(0.3))
-            const tide = smoothstep(0.02, 0.55, aboveWaterM).oneMinus().mul(wetSpec.mul(8).saturate()).toVar('wetTide')
+            const tide = smoothstep(0.05, TIDE_TOP_M, aboveWaterM)
+                .oneMinus()
+                .mul(wetSpec.mul(8).saturate())
+                .toVar('wetTide')
             const wet = damp.max(tide).max(puddle).saturate().toVar('wetAmount')
 
             // Water fills the pores: a porous dielectric gets darker and more saturated, a metal does not.
@@ -362,11 +370,12 @@ export const feature = {
             const saturated = mix(vec3(luminance(baseColor)), baseColor, 1.2).max(0)
             let albedo = mix(baseColor, saturated.mul(0.5), wet.mul(porosity))
             albedo = mix(albedo, albedo.mul(vec3(0.6, 0.8, 0.46)), tide.mul(0.7)) // algae at the waterline
+            albedo = albedo.mul(mix(float(1), float(TIDE_DARKEN), tide))
             albedo = albedo.mul(puddle.mul(0.5).oneMinus())
 
             let rough = mix(baseRoughness, baseRoughness.mul(0.42).add(0.06), damp)
-            rough = mix(rough, rough.min(DRIP_ROUGHNESS), drip.mul(0.9))
-            rough = mix(rough, float(0.17), tide.mul(0.85))
+            rough = mix(rough, rough.min(DRIP_ROUGHNESS), drip)
+            rough = mix(rough, rough.min(TIDE_ROUGHNESS), tide)
             rough = mix(rough, float(0.035), puddle)
 
             material.colorNode = albedo

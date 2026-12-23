@@ -65,6 +65,12 @@ const CYAN = [0.6, 0.9, 1.0]
 const MAGENTA = [1.0, 0.03, 0.67]
 const HOT = [1.0, 0.035, 0.24] // alert: magenta pulled toward red
 const LENS_GAIN = 38
+// The pool on a solid against the pool on the water: black water scatters little of the beam back, so what shows is
+// a faint turbid glow in the water's own blue-green with a small glint, never a white disc lying on the surface.
+const POOL_GAIN = 2.6
+const POOL_GAIN_WATER = 0.65
+const WATER_TINT = [0.1, 0.42, 0.4]
+const WATER_TINT_MIX = 0.7
 const CORE_GAIN = 1.5
 
 const DARK = [0.045, 0.05, 0.056]
@@ -254,9 +260,9 @@ function buildHull() {
     part(list, new THREE.CylinderGeometry(0.25, 0.25, 0.74, 20), {
         pos: [0, -0.08, 0],
         albedo: DARKER,
-        glow: [0, 0.07, 0],
+        glow: [0, 0.035, 0],
     })
-    part(list, new THREE.CylinderGeometry(0.1, 0.1, 0.5, 10), { pos: [0, -0.08, 0], albedo: DARKER, glow: [0, 3, 0] })
+    part(list, new THREE.CylinderGeometry(0.1, 0.1, 0.5, 10), { pos: [0, -0.08, 0], albedo: DARKER, glow: [0, 1.5, 0] })
     for (let i = 0; i < 8; i++) {
         const a = (i / 8) * Math.PI * 2 + Math.PI / 8
         part(list, new THREE.BoxGeometry(0.035, 0.76, 0.07), {
@@ -593,6 +599,7 @@ export const feature = {
                 beamEnd: new THREE.Vector3(),
                 beamNormal: new THREE.Vector3(0, 1, 0),
                 beamHit: false,
+                beamOnWater: false,
                 beamRange: BEAM_MAX_M,
                 yaw: 0,
                 rotX: 0,
@@ -1209,6 +1216,7 @@ export const feature = {
             const level = waterLevel()
             let range = BEAM_MAX_M
             drone.beamHit = false
+            drone.beamOnWater = false
             const hit = raycastWorld(drone.lens, drone.beamDir, BEAM_MAX_M)
             if (hit) {
                 range = hit.t
@@ -1220,6 +1228,7 @@ export const feature = {
                 if (tWater < range) {
                     range = tWater
                     drone.beamHit = true
+                    drone.beamOnWater = true
                     drone.beamNormal.set(0, 1, 0)
                 }
             }
@@ -1293,8 +1302,20 @@ export const feature = {
                 mOut.scale(vC.set(radius / cosI, radius, 1))
                 mOut.setPosition(vC.copy(drone.beamEnd).addScaledVector(n, 0.06))
                 fxMesh.setMatrixAt(i, mOut)
-                const gain = (2.6 * drone.beamPower * drone.eyeGain) / (1 + (drone.beamRange / 22) ** 2)
-                fxColors[i].set(r * gain, g * gain, b * gain, 1.4)
+                const reach = (drone.beamPower * drone.eyeGain) / (1 + (drone.beamRange / 22) ** 2)
+                if (drone.beamOnWater) {
+                    const gain = POOL_GAIN_WATER * reach
+                    const level = (r + g + b) / 3
+                    fxColors[i].set(
+                        (r + (WATER_TINT[0] * level - r) * WATER_TINT_MIX) * gain,
+                        (g + (WATER_TINT[1] * level - g) * WATER_TINT_MIX) * gain,
+                        (b + (WATER_TINT[2] * level - b) * WATER_TINT_MIX) * gain,
+                        1.4,
+                    )
+                } else {
+                    const gain = POOL_GAIN * reach
+                    fxColors[i].set(r * gain, g * gain, b * gain, 1.4)
+                }
             } else {
                 fxMesh.setMatrixAt(i, mZero)
             }

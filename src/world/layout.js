@@ -421,7 +421,8 @@ const pillarLampSpec = [
     [3, 5, '-x', 3.2],
     [2, 3, '+x', 6.5],
     [3, 2, '-x', 2.8],
-    [2, 1, '+x', 9.0],
+    // C2 stands on the camera's left in 'hall-heart': held down so its face stays under the portal's red.
+    [2, 1, '+x', 9.0, { intensity: 0.35, range: 12 }],
     // one lamp that faces the door, a hard star in the fog at mid depth
     [2, 4, '+z', 10.0, { cone: 80, intensity: 1.2 }],
     // west depth layers
@@ -548,7 +549,7 @@ lamp('lamp-tube-vestibule', 'tube', [HERO_X, 8.8, 88], [0, -1, 0], { flicker: 0.
         const y = HEART.y + Math.sin(a) * (HEART.radius + 1.3)
         if (y < 1) continue
         i++
-        lamp(`lamp-red-heart-${i}`, 'red', [x, y, -82.6], [0, 0, 1], { pulse: 0.5, intensity: 1.4, range: 9 })
+        lamp(`lamp-red-heart-${i}`, 'red', [x, y, -82.6], [0, 0, 1], { pulse: 0.5, intensity: 0.85, range: 9 })
     }
 }
 lamp('lamp-red-sump-w', 'red', [HX0 - 1, 1.0, -77.8], [0, 0, 1], { intensity: 0.4, range: 8 })
