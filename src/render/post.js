@@ -818,7 +818,6 @@ export const feature = {
                     renderer.setRenderTarget(null)
                     renderer.setMRT(null)
                 } else guard.recover()
-                renderer.depth = false
                 console.warn('[post] could not prepare the shaders ahead of time', error)
             }
         }

@@ -4,7 +4,7 @@
 //   backend=webgl        force the WebGL 2 backend          tier=ultra|high|low|phone   override tier detection
 //   only=a,b / off=a,b   feature filters (core/features.js)  hdr=0|1              force the HDR canvas off or on
 //   scale=0.5            override ctx.renderScale            timestamps=0         no GPU timestamp queries
-//   prepare=0            leave compiling the shaders to the first frame, instead of ahead of it with progress
+//   prepare=0|<ms>       leave compiling the shaders to the first frame, or limit the step ahead of it
 //   shot=name            start the camera at a shot from world/shots.js
 //   capture=1            capture mode: fixed 1/30 s step, time starts at the shot's t, camera pinned to the shot,
 //                        after frames=N (default 4) frames sets window.__captureReady and window.__stats
@@ -136,7 +136,7 @@ async function boot() {
     ensureLight(ctx)
     // Compiling the scene's shaders is the longest wait on a new device. A driver may never finish one of them, and
     // the first frame can do without, so this step has a limit. A capture stays as it was: frame by frame.
-    // Past the limit it goes on beside the running frames: see render() for what that asks of them.
+    // Past the limit it goes on beside the running frames: see frame() for what that asks of them.
     if (!capture && ctx.api.post?.prepare && params.get('prepare') !== '0') {
         bootStep('Preparing the materials', 0, 1)
         await nextPaint()
@@ -169,9 +169,6 @@ async function boot() {
     }
 
     function render() {
-        // A frame starts at the canvas. three leaves the scene's target set while it still compiles beside us.
-        renderer.setRenderTarget(null)
-        renderer.setMRT(null)
         guard.save()
         if (ctx.renderFrame !== plainRender) {
             try {
@@ -234,6 +231,10 @@ async function boot() {
         let dt = CAPTURE_DT
         if (!capture) dt = lastMs < 0 ? 1 / 60 : Math.min(Math.max((timeMs - lastMs) / 1000, 1e-4), MAX_DT)
         lastMs = timeMs
+
+        // A frame starts at the canvas. three leaves the scene's target set while it still compiles beside us.
+        renderer.setRenderTarget(null)
+        renderer.setMRT(null)
 
         const time = ctx.time
         // Photo mode pauses or slows the sim with time.scale; time.realDt keeps its own camera moving.

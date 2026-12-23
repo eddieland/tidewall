@@ -87,7 +87,7 @@ Boot and quality:
 | `autoscale=0`                    | Switch automatic scaling off                                       |
 | `fps=N`                          | Frame budget for the scaler (default 60)                           |
 | `timestamps=0\|1`                | No GPU timestamp queries, or have them on the phone tier too       |
-| `prepare=0`                      | Compile shaders in the first frame, not ahead of it with progress  |
+| `prepare=0`, `prepare=<ms>`      | Compile no shaders ahead of the first frame, or for at most <ms>   |
 | `only=a,b` / `off=a,b`           | Load only these features, or all but these (ids below)             |
 | `aa=traa\|taau\|fxaa\|none`      | Override the tier's anti-aliasing                                  |
 | `planar=0..1`                    | Resolution of the planar water reflection (0 switches it off)      |
