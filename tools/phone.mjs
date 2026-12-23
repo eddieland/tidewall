@@ -53,7 +53,10 @@ let browser = null
 const failures = []
 
 /** One page on one phone. `check` collects failures instead of throwing, so one run shows all of them. */
-async function open(name, { phone = 'large', landscape = true, query = '', init = null, boot = true } = {}) {
+async function open(
+    name,
+    { phone = 'large', landscape = true, desk = false, query = '', init = null, boot = true } = {},
+) {
     const { width, height, ratio, agent } = PHONES[phone]
     const context = await browser.newContext({
         // Landscape loses less to the bars.
@@ -62,6 +65,13 @@ async function open(name, { phone = 'large', landscape = true, query = '', init 
         hasTouch: true,
         isMobile: true,
         userAgent: agent,
+        ...(desk && {
+            viewport: { width: 800, height: 450 },
+            deviceScaleFactor: 1,
+            hasTouch: false,
+            isMobile: false,
+            userAgent: undefined,
+        }),
     })
     await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: base })
     const page = await context.newPage()
@@ -79,7 +89,8 @@ async function open(name, { phone = 'large', landscape = true, query = '', init 
             console.log(`${ok ? '  ok  ' : ' FAIL '} ${name}: ${what}`)
             if (!ok) failures.push(`${name}: ${what}`)
         },
-        shot: (suffix) => page.screenshot({ path: path.join(ROOT, options.out, `${name}${suffix ?? ''}.png`) }),
+        shot: (suffix) =>
+            page.screenshot({ path: path.join(ROOT, options.out, `${name}${suffix ?? ''}.png`), timeout: 90_000 }),
         booted: () => page.waitForFunction(() => window.__booted || window.__fatal, null, { timeout: BOOT_TIMEOUT_MS }),
         frames: (n) =>
             page.evaluate(
@@ -263,8 +274,449 @@ const failureCases = [
 ]
 
 // ---------------------------------------------------------------------------------------------------------------
+// hands, layout: what thumbs and a controller do, and what is where. A scene without the hall: its frames are quick.
+// ---------------------------------------------------------------------------------------------------------------
 
-const GROUPS = { failures: failureCases }
+const HANDS = 'only=shading,player,weapon,hud,profiler,diag,photomode,touch,xray&backend=webgl&scale=0.25'
+
+/** Real fingers: every touch has an id and a place, and the browser gets all of them at once as from a screen. */
+async function fingers(t) {
+    const cdp = await t.page.context().newCDPSession(t.page)
+    const down = new Map()
+    const send = (type) =>
+        cdp.send('Input.dispatchTouchEvent', { type, touchPoints: [...down].map(([id, at]) => ({ id, ...at })) })
+    return {
+        async down(id, x, y) {
+            down.set(id, { x, y })
+            await send('touchStart')
+        },
+        async move(id, x, y) {
+            down.set(id, { x, y })
+            await send('touchMove')
+        },
+        /** touchEnd lists the fingers that go up; the others stay. */
+        async up(id) {
+            const at = down.get(id)
+            down.delete(id)
+            await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [{ id, ...at }] })
+        },
+        async cancel() {
+            down.clear()
+            await cdp.send('Input.dispatchTouchEvent', { type: 'touchCancel', touchPoints: [] })
+        },
+    }
+}
+
+const middle = (t, id) =>
+    t.page.evaluate((b) => {
+        const box = document.querySelector(`#tw-touch [data-b=${b}]`).getBoundingClientRect()
+        return [box.x + box.width / 2, box.y + box.height / 2]
+    }, id)
+
+const look = (t) =>
+    t.page.evaluate(() => {
+        const { api, input, u } = window.__ctx
+        const p = api.player
+        const move = input.readMove({ x: 0, y: 0 })
+        return {
+            x: p.position.x,
+            y: p.position.y,
+            z: p.position.z,
+            yaw: Math.atan2(-p.forward.x, -p.forward.z),
+            speed: p.speed,
+            ammo: api.weapon.ammo,
+            fire: input.button(0),
+            sprint: input.down('ShiftLeft'),
+            crouch: input.down('KeyC'),
+            jump: input.down('Space'),
+            light: u.flashlight.value > 0.5,
+            move: [move.x, move.y],
+            mode: input.mode,
+            shown: api.touch.visible,
+            paused: api.hud.paused,
+            photo: api.photomode.active,
+        }
+    })
+
+/** Everything the thumbs need, on the screen, large enough and not on top of each other or of the readouts. */
+const layoutProblems = (t) =>
+    t.page.evaluate(() => {
+        const out = []
+        const seen = []
+        const { innerWidth: W, innerHeight: H } = window
+        const round = [...document.querySelectorAll('#tw-touch .b, #tw-touch .stick')]
+        const flat = [...document.querySelectorAll('.tw-cluster, .tw-brief')]
+        for (const node of [...round, ...flat]) {
+            const b = node.getBoundingClientRect()
+            if (b.width === 0) continue
+            const name = node.dataset.b ?? node.className
+            if (b.left < 0 || b.top < 0 || b.right > W || b.bottom > H) out.push(`${name} is off the screen`)
+            if (node.dataset.b && Math.min(b.width, b.height) < 40) out.push(`${name} is too small`)
+            const disc = round.includes(node) && name !== 'pause'
+            for (const [other, o, otherDisc] of seen) {
+                if (disc && otherDisc) {
+                    const dx = b.x + b.width / 2 - o.x - o.width / 2
+                    const dy = b.y + b.height / 2 - o.y - o.height / 2
+                    const gap = Math.hypot(dx, dy)
+                    if (gap < (b.width + o.width) / 2) out.push(`${name} touches ${other}`)
+                } else if (b.left < o.right && o.left < b.right && b.top < o.bottom && o.top < b.bottom) {
+                    out.push(`${name} is over ${other}`)
+                }
+            }
+            seen.push([name, b, disc])
+        }
+        const { scrollWidth, scrollHeight } = document.documentElement
+        if (scrollWidth > W || scrollHeight > H) out.push('the page scrolls')
+        return out.join(', ')
+    })
+
+async function layout(phone, landscape) {
+    const t = await open(`${phone}-${landscape ? 'landscape' : 'portrait'}`, { phone, landscape, query: HANDS })
+    t.check((await look(t)).mode === 'touch' && !(await look(t)).shown, 'the title card comes first')
+    t.check(/tap to enter/i.test(await t.page.textContent('.tw-title-enter')), 'and says tap')
+    await t.shot('-1-title')
+    const hint = await t.page.evaluate(() => window.__ctx.health.toasts.map((toast) => toast.text).join(' '))
+    t.check(!/WASD|P:|X:/.test(hint), 'no hint names a key')
+    await t.page.tap('.tw-title')
+    await t.frames(4)
+    t.check((await look(t)).shown, 'the controls are there after the tap')
+    await t.page.waitForTimeout(1200)
+    const problems = await layoutProblems(t)
+    t.check(problems === '', `everything has its place${problems && `: ${problems}`}`)
+    await t.shot('-2-play')
+    await t.page.touchscreen.tap(...(await middle(t, 'pause')))
+    await t.frames(4)
+    const now = await look(t)
+    t.check(now.paused && !now.shown, 'the pause button pauses')
+    await t.shot('-3-pause')
+    const words = await t.page.evaluate(() => document.querySelector('.tw-pause').innerText)
+    const door = t.page.locator('.tw-pause .tw-log-door:visible')
+    if ((await door.count()) > 0) {
+        await door.tap()
+        t.check(await t.page.isVisible('.tw-log'), 'the station log opens')
+        await t.shot('-3-log')
+        await t.page.tap('.tw-log .tw-btn')
+        await t.frames(2)
+        t.check((await t.page.locator('.tw-log').count()) === 0 && (await look(t)).paused, 'and closes')
+    } else t.check(false, 'the pause panel leads to the station log')
+    t.check(/drag right/i.test(words) && !/W A S D|Esc\b/.test(words), 'the panel names thumbs, not keys')
+    await t.page.tap('.tw-pause button:text-is("Photo mode")')
+    await t.frames(4)
+    t.check((await look(t)).photo, 'photo mode is one tap from there')
+    await t.shot('-4-photo')
+    const f = await fingers(t)
+    const fov = () => t.page.evaluate(() => window.__ctx.camera.fov)
+    const [w, h] = await t.page.evaluate(() => [innerWidth, innerHeight])
+    const wide = await fov()
+    await f.down(1, w * 0.4, h * 0.45)
+    await f.down(2, w * 0.6, h * 0.45)
+    await f.move(1, w * 0.2, h * 0.45)
+    await f.move(2, w * 0.8, h * 0.45)
+    await f.up(1)
+    await f.up(2)
+    await t.frames(3)
+    t.check((await fov()) < wide * 0.7, 'a pinch across the middle zooms')
+    await t.page.touchscreen.tap(...(await middle(t, 'lens')))
+    await t.frames(3)
+    t.check(await t.page.isVisible('#tw-photo'), 'the lens button opens the panel')
+    await t.shot('-5-lens')
+    await t.page.touchscreen.tap(...(await middle(t, 'lens')))
+    await t.page.touchscreen.tap(...(await middle(t, 'pause')))
+    await t.frames(3)
+    const after = await look(t)
+    t.check(!after.photo && after.shown && !after.paused, 'and the same corner leaves it')
+    t.check(t.problems.length === 0, `no errors ${t.problems.join('; ')}`)
+    await t.close()
+}
+
+async function thumbs() {
+    const t = await open('thumbs', { phone: 'large', query: HANDS })
+    await t.page.tap('.tw-title')
+    await t.frames(6)
+    const f = await fingers(t)
+    const start = await look(t)
+    await f.down(1, 120, 260)
+    await f.move(1, 120, 225)
+    await t.frames(12)
+    let now = await look(t)
+    t.check(now.move[1] > 0.5 && Math.hypot(now.x - start.x, now.z - start.z) > 0.05, 'the left thumb walks')
+    const [fx, fy] = await middle(t, 'fire')
+    await f.down(2, fx, fy)
+    await t.frames(6)
+    now = await look(t)
+    t.check(now.fire && now.ammo < start.ammo && now.move[1] > 0.5, 'the right one fires meanwhile')
+    await f.move(2, fx - 60, fy)
+    await t.frames(3)
+    const turned = await look(t)
+    t.check(turned.yaw - now.yaw > 0.1, 'dragging the trigger turns left')
+    await f.down(3, 500, 120)
+    await f.move(3, 440, 120)
+    await t.frames(3)
+    now = await look(t)
+    t.check(now.yaw - turned.yaw > 0.1 && now.fire && now.move[1] > 0.5, 'a third finger looks, nothing is let go')
+    await f.up(3)
+    await t.frames(2)
+    t.check((await t.page.evaluate(() => window.__ctx.api.touch.fingers)) === 2, 'one finger is up')
+    now = await look(t)
+    t.check(now.fire && now.move[1] > 0.5, 'lifting it lets go of nothing else')
+    await f.up(1)
+    await t.frames(2)
+    now = await look(t)
+    t.check(now.fire && now.move[1] === 0, 'lifting the left thumb stops the walk, not the fire')
+    await f.up(2)
+    await t.frames(2)
+    t.check(!(await look(t)).fire, 'and lifting the last one ends the fire')
+
+    await f.down(1, 120, 260)
+    await f.move(1, 120, 150)
+    await t.frames(3)
+    t.check((await look(t)).sprint, 'the stick all the way sprints')
+    await f.up(1)
+    await t.frames(2)
+    t.check(!(await look(t)).sprint, 'and letting go stops that')
+    for (const [id, key] of [['crouch', 'crouch'], ['light', 'light']]) {
+        const before = (await look(t))[key]
+        await t.page.touchscreen.tap(...(await middle(t, id)))
+        await t.frames(3)
+        t.check((await look(t))[key] !== before, `${id} switches`)
+        await t.page.touchscreen.tap(...(await middle(t, id)))
+        await t.frames(3)
+        t.check((await look(t))[key] === before, `${id} switches back`)
+    }
+    const ground = (await look(t)).y
+    await t.page.touchscreen.tap(...(await middle(t, 'jump')))
+    await t.frames(4)
+    t.check((await look(t)).y > ground + 0.02, 'jump jumps')
+    await t.page.touchscreen.tap(...(await middle(t, 'reload')))
+    await t.frames(2)
+    t.check(await t.page.evaluate(() => window.__ctx.api.weapon.reloading === true), 'reload reloads')
+
+    // The system takes the touches away: nothing may stay held.
+    await f.down(1, 120, 260)
+    await f.move(1, 120, 200)
+    await f.down(2, fx, fy)
+    await t.frames(2)
+    await f.cancel()
+    await t.frames(2)
+    now = await look(t)
+    t.check(!now.fire && now.move[1] === 0, 'a cancelled touch holds nothing')
+
+    // Pinching and double tapping are not for the page.
+    await f.down(1, 380, 100)
+    await f.down(2, 480, 100)
+    await f.move(1, 330, 100)
+    await f.move(2, 560, 100)
+    await f.up(1)
+    await f.up(2)
+    await t.page.touchscreen.tap(500, 100)
+    await t.page.touchscreen.tap(500, 100)
+    const page = await t.page.evaluate(() => [visualViewport.scale, scrollX, scrollY, String(getSelection())])
+    t.check(page.join() === '1,0,0,', 'the page neither zooms, scrolls nor selects')
+
+    const [px, py] = await middle(t, 'pause')
+    await f.down(1, px, py)
+    await t.page.waitForTimeout(800)
+    await f.up(1)
+    await t.frames(2)
+    t.check(await t.page.isVisible('.tw-diag'), 'a long press on pause opens the report')
+    t.check(!(await look(t)).paused, 'without pausing')
+    await t.shot('-report')
+    await t.page.evaluate(() => window.__ctx.api.diag.show(false))
+
+    // Sliders, kept for the next visit.
+    await t.page.touchscreen.tap(px, py)
+    await t.frames(3)
+    const width = () => t.page.evaluate(() => document.querySelector('[data-b=fire]').offsetWidth)
+    await t.page.fill('.tw-slider-size input', '1.4')
+    await t.page.fill('.tw-slider-opacity input', '1')
+    await t.page.tap('.tw-resume')
+    await t.frames(3)
+    t.check((await width()) > 90, `the size slider works (${await width()} px)`)
+    const problems = await layoutProblems(t)
+    t.check(problems === '', `also at the largest size${problems && `: ${problems}`}`)
+    await t.shot('-largest')
+    const hide = (hidden) =>
+        t.page.evaluate((value) => {
+            Object.defineProperty(document, 'hidden', { get: () => value, configurable: true })
+            document.dispatchEvent(new Event('visibilitychange'))
+        }, hidden)
+    await hide(true)
+    await hide(false)
+    await t.frames(2)
+    t.check((await look(t)).paused, 'a page that was hidden comes back paused')
+    t.check(t.problems.length === 0, `no errors ${t.problems.join('; ')}`)
+    await t.page.reload()
+    await t.booted()
+    await t.page.tap('.tw-title')
+    await t.frames(3)
+    t.check((await width()) > 90, 'the size is remembered')
+    await t.close()
+}
+
+const PAD = () => {
+    const pad = { id: 'Test Pad', index: 0, connected: false, mapping: 'standard', axes: [0, 0, 0, 0], buttons: [] }
+    for (let i = 0; i < 17; i++) pad.buttons.push({ pressed: false, value: 0 })
+    navigator.getGamepads = () => [pad.connected ? pad : null, null, null, null]
+    window.__pad = {
+        plug(on) {
+            pad.connected = on
+            window.dispatchEvent(new Event(on ? 'gamepadconnected' : 'gamepaddisconnected'))
+        },
+        axes: (...values) => pad.axes.splice(0, 4, ...values),
+        button: (i, value) => Object.assign(pad.buttons[i], { value, pressed: value > 0.5 }),
+    }
+}
+
+/** A computer: the mouse is captured, and a controller joins in. */
+async function desk() {
+    const t = await open('desk', { desk: true, query: `${HANDS}&tier=low`, init: PAD })
+    const pad = (fn, ...args) => t.page.evaluate(([name, list]) => window.__pad[name](...list), [fn, args])
+    const locked = () => t.page.evaluate(() => window.__ctx.input.locked)
+    const hint = await t.page.evaluate(() => window.__ctx.health.toasts.map((toast) => toast.text).join(' '))
+    t.check(/WASD/.test(hint) && /P: photo mode/.test(hint), 'the hints name keys')
+    t.check(/click to enter/i.test(await t.page.textContent('.tw-title-enter')), 'and the title says click')
+    await t.page.mouse.click(400, 200)
+    await t.frames(4)
+    let now = await look(t)
+    t.check((await locked()) && now.mode === 'keys' && !now.shown && !now.paused, 'a click captures the mouse')
+    await t.page.keyboard.down('KeyW')
+    await t.frames(6)
+    t.check((await look(t)).move[1] === 1, 'W walks')
+    await t.page.keyboard.up('KeyW')
+
+    // A stick that never was at rest is a broken one, or a pedal.
+    await pad('axes', 0, 0, -1, 0)
+    await pad('plug', true)
+    await t.frames(4)
+    const before = await look(t)
+    await t.frames(6)
+    now = await look(t)
+    t.check(now.yaw === before.yaw, 'an axis stuck at one end turns nothing')
+    await pad('button', 9, 1)
+    await t.frames(3)
+    await pad('button', 9, 0)
+    await t.frames(6)
+    now = await look(t)
+    t.check(now.mode === 'gamepad' && now.paused && !(await locked()), 'the menu button pauses and frees the mouse')
+    await t.shot('-pause')
+    await t.page.mouse.move(120, 200)
+    await t.page.mouse.move(140, 220)
+    await t.page.locator('.tw-resume').click({ delay: 150 })
+    await t.frames(4)
+    now = await look(t)
+    t.check((await locked()) && now.mode === 'keys' && !now.paused, 'a click on resume takes the mouse back')
+    await t.page.evaluate(() => document.exitPointerLock())
+    await t.page.waitForTimeout(600)
+    await t.frames(4)
+    t.check((await look(t)).paused, 'losing the mouse pauses')
+    t.check(t.problems.length === 0, `no errors ${t.problems.join('; ')}`)
+    await t.close()
+}
+
+async function controller() {
+    const t = await open('controller', { phone: 'large', query: HANDS, init: PAD })
+    const pad = (fn, ...args) => t.page.evaluate(([name, list]) => window.__pad[name](...list), [fn, args])
+    const tap = async (i) => {
+        await pad('button', i, 1)
+        await t.frames(3)
+        await pad('button', i, 0)
+        await t.frames(3)
+    }
+    // With the station log open on the title card, a button turns its pages or closes it, and does not start the game.
+    await t.page.locator('.tw-title .tw-log-door').tap()
+    await pad('plug', true)
+    await t.frames(3)
+    await tap(13)
+    const scrolled = await t.page.evaluate(() => document.querySelector('.tw-log-list')?.scrollTop)
+    t.check(scrolled > 0, 'the d-pad scrolls the station log')
+    await tap(1)
+    const still = await t.page.evaluate(() => [!!document.querySelector('.tw-log'), window.__ctx.api.hud.entered])
+    t.check(still.join() === 'false,false', 'B closes it, and the title card is still there')
+    await pad('plug', false)
+    await t.frames(3)
+    await t.page.tap('.tw-title')
+    await t.frames(4)
+    const f = await fingers(t)
+    await f.down(1, 120, 260)
+    await f.move(1, 120, 200)
+    await t.frames(2)
+    await pad('plug', true)
+    await t.frames(3)
+    let now = await look(t)
+    t.check(now.mode === 'gamepad' && !now.shown, 'a controller sends the on-screen controls away')
+    t.check(now.move[1] === 0, 'and lets go of what a thumb held')
+    await f.up(1)
+    await t.shot('-play')
+    await pad('axes', 0, -1, 0.8, 0)
+    await pad('button', 7, 1)
+    await t.frames(8)
+    const later = await look(t)
+    const looked = later.yaw < now.yaw - 0.05
+    t.check(later.move[1] > 0.9 && looked && later.ammo < now.ammo, 'sticks walk and look, RT fires')
+    await pad('axes', 0.1, 0.1, 0, 0)
+    await pad('button', 7, 0)
+    await t.frames(3)
+    now = await look(t)
+    t.check(now.move[0] === 0 && !now.fire, 'a stick at rest does nothing')
+    await tap(3)
+    t.check((await look(t)).light !== now.light, 'Y is the flashlight')
+    await tap(9)
+    t.check((await look(t)).paused, 'the menu button pauses')
+    const words = await t.page.evaluate(() => document.querySelector('.tw-pause').innerText)
+    t.check(/right stick/i.test(words) && !/left thumb/i.test(words), 'the panel names the buttons of the controller')
+    await tap(13)
+    await tap(13)
+    await t.shot('-pause')
+    await tap(0)
+    now = await look(t)
+    t.check(now.photo, 'the panel works from the controller')
+    await tap(8)
+    now = await look(t)
+    t.check(!now.photo && !now.paused && !now.jump, 'and the view button leaves photo mode')
+    await pad('axes', 0, -1, 0, 0)
+    await t.frames(2)
+    await pad('plug', false)
+    await t.frames(3)
+    now = await look(t)
+    t.check(now.mode === 'touch' && now.shown && now.move[1] === 0, 'without it the on-screen controls are back')
+    t.check(t.problems.length === 0, `no errors ${t.problems.join('; ')}`)
+    await t.close()
+}
+
+const layoutCases = Object.keys(PHONES).flatMap((phone) => [() => layout(phone, true), () => layout(phone, false)])
+
+// ---------------------------------------------------------------------------------------------------------------
+// hall: the whole demo, on each phone, both ways round and on both backends. Slow, and for looking at.
+// ---------------------------------------------------------------------------------------------------------------
+
+async function hall(phone, landscape, backend) {
+    const name = `hall-${phone}-${landscape ? 'landscape' : 'portrait'}-${backend}`
+    const t = await open(name, { phone, landscape, query: `backend=${backend}&autoscale=0` })
+    const about = await t.page.evaluate(() => {
+        const { tier, renderer, backend: name, features } = window.__ctx
+        const bad = features.list().filter((entry) => entry.state === 'failed' || entry.state === 'skipped')
+        const { width, height } = renderer.domElement
+        return { tier: tier.name, backend: name, pixels: width * height, bad: bad.length }
+    })
+    t.check(about.tier === 'phone' && about.backend.startsWith(backend), `phone tier on ${about.backend}`)
+    t.check(about.pixels < 1.02e6 && about.bad === 0, `${(about.pixels / 1e6).toFixed(2)} MP, every feature runs`)
+    await t.page.evaluate(() => document.querySelector('.tw-title').click())
+    await t.frames(6)
+    t.check(await t.page.evaluate(() => window.__ctx.api.touch.visible), 'the controls are up')
+    // A software adapter is never idle, and the picture would wait for it: hold the last frame.
+    await t.page.evaluate(() => window.__ctx.renderer.setAnimationLoop(null))
+    await t.shot()
+    t.check(!(await fatalShown(t.page)) && t.problems.length === 0, `no errors ${t.problems.join('; ')}`)
+    await t.close()
+}
+
+const hallCases = Object.keys(PHONES).flatMap((phone) =>
+    [true, false].flatMap((landscape) => ['webgpu', 'webgl'].map((backend) => () => hall(phone, landscape, backend))),
+)
+
+// ---------------------------------------------------------------------------------------------------------------
+
+const GROUPS = { failures: failureCases, hands: [thumbs, controller, desk], layout: layoutCases, hall: hallCases }
 
 async function main() {
     await mkdir(path.join(ROOT, options.out), { recursive: true })

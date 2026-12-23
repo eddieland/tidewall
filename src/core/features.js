@@ -30,6 +30,7 @@ const REGISTRY = [
     ['profiler', () => import('../ui/profiler.js')],
     ['diag', () => import('../ui/diag.js')],
     ['photomode', () => import('../ui/photomode.js')],
+    ['touch', () => import('../ui/touch.js')],
     ['xray', () => import('../ui/xray.js')],
     ['post', () => import('../render/post.js')],
 ]
@@ -48,6 +49,7 @@ const STEP_NAMES = {
     audio: 'sound',
     hud: 'the on-screen display',
     photomode: 'photo mode',
+    touch: 'the touch controls',
     xray: 'the X-ray view',
     post: 'image effects, tested on your graphics chip',
 }

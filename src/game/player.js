@@ -518,11 +518,22 @@ function refreshGrid(ctx, s) {
     if (!s.grid || s.grid.source !== boxes || s.grid.count !== boxes.length) s.grid = createBoxGrid(boxes)
 }
 
+/**
+ * A phone held upright shows 44 degrees across at the usual 70 up and down, which is like looking through a tube:
+ * open up to 56 across, as far as 88 up and down allow.
+ */
+function portraitFov(fov, aspect) {
+    if (aspect >= 1) return fov
+    const half = Math.max(Math.tan((fov * Math.PI) / 360), Math.min(0.966, 0.53 / aspect))
+    return (Math.atan(half) * 360) / Math.PI
+}
+
 function writeCamera(ctx, s, eyeX, eyeY, eyeZ, pitch, yaw, roll, fov) {
     const camera = ctx.camera
     if (camera.rotation.order !== 'YXZ') camera.rotation.order = 'YXZ'
     camera.position.set(eyeX, eyeY, eyeZ)
     camera.rotation.set(pitch, yaw, roll)
+    fov = portraitFov(fov, camera.aspect)
     if (Math.abs(camera.fov - fov) > 0.01) {
         camera.fov = fov
         camera.updateProjectionMatrix()
@@ -532,8 +543,7 @@ function writeCamera(ctx, s, eyeX, eyeY, eyeZ, pitch, yaw, roll, fov) {
 function updateFly(ctx, s, dt) {
     const input = ctx.input
     const b = s.body
-    const f = (input.down('KeyW') ? 1 : 0) - (input.down('KeyS') ? 1 : 0)
-    const r = (input.down('KeyD') ? 1 : 0) - (input.down('KeyA') ? 1 : 0)
+    const { x: r, y: f } = input.readMove(s.move)
     const lift = (input.down('KeyE') || input.down('Space') ? 1 : 0) - (input.down('KeyQ') ? 1 : 0)
     const sprint = input.down('ShiftLeft') || input.down('ShiftRight') ? FLY_SPRINT : 1
     const cp = Math.cos(s.pitch)
@@ -542,7 +552,7 @@ function updateFly(ctx, s, dt) {
     const fz = -Math.cos(s.yaw) * cp
     const rx = Math.cos(s.yaw)
     const rz = -Math.sin(s.yaw)
-    const len = Math.hypot(f, r) || 1
+    const len = Math.max(1, Math.hypot(f, r))
     const step = FLY_M_S * sprint * dt
     b.vx = ((fx * f + rx * r) / len) * FLY_M_S * sprint
     b.vy = ((fy * f) / len + lift) * FLY_M_S * sprint
@@ -601,6 +611,7 @@ export const feature = {
             lockSettleS: 0,
             cmd: { wishX: 0, wishZ: 0, speed: WALK_M_S, jump: false, crouch: false },
             crouchAmount: 0,
+            move: { x: 0, y: 0 },
             settings: { sensitivity: 1, bob: 0.6, shake: 1, reducedMotion: false },
             // Published vectors, made from the camera's so this file needs no import.
             position: camera.position.clone().set(spawn.x, spawn.y, spawn.z),
@@ -782,7 +793,18 @@ export const feature = {
             lastY = event.clientY
         })
 
-        ctx.toast?.('Click to look. WASD, Shift sprint, Space jump, C crouch, F flashlight, V free camera.', 'info')
+        // On a phone the title card needs the room: say it when it helps.
+        if (ctx.input.mode === 'touch') {
+            ctx.events.on('enter', () => {
+                if (ctx.input.mode !== 'touch') return
+                ctx.toast?.('Left thumb walks, right thumb looks. The pause button has the controls.', 'info')
+            })
+        } else {
+            ctx.toast?.(
+                'Click to look. WASD, Shift sprint, Space jump, C crouch, F flashlight, V free camera.',
+                'info',
+            )
+        }
     },
 
     update(ctx, dt) {
@@ -870,18 +892,20 @@ export const feature = {
         cmd.jump = false
         cmd.crouch = false
         if (control && !s.dead) {
-            moveF = (input.down('KeyW') || input.down('ArrowUp') ? 1 : 0) - (input.down('KeyS') ? 1 : 0)
-            moveR = (input.down('KeyD') ? 1 : 0) - (input.down('KeyA') ? 1 : 0)
+            input.readMove(s.move)
+            moveF = s.move.y
+            moveR = s.move.x
             cmd.crouch = input.down('KeyC')
             // Sprint is forward only, as in every shooter since the nineties.
-            sprinting = moveF > 0 && !cmd.crouch && (input.down('ShiftLeft') || input.down('ShiftRight'))
+            sprinting = moveF > 0.3 && !cmd.crouch && (input.down('ShiftLeft') || input.down('ShiftRight'))
             // pressed() too: a tap shorter than one frame is still a jump.
             cmd.jump = input.down('Space') || input.pressed('Space')
         }
         const len = Math.hypot(moveF, moveR) || 1
         cmd.wishX = (fx * moveF + rx * moveR) / len
         cmd.wishZ = (fz * moveF + rz * moveR) / len
-        cmd.speed = sprinting ? SPRINT_M_S : WALK_M_S
+        // A stick half way is half the pace; keys are all or nothing.
+        cmd.speed = sprinting ? SPRINT_M_S : WALK_M_S * Math.min(1, len)
 
         // --- Body ---
         refreshGrid(ctx, s)

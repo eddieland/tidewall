@@ -112,6 +112,20 @@ const CSS = `
     box-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.35); }
 .tw-thirds i.v { top: 0; bottom: 0; width: 1px; }
 .tw-thirds i.h { left: 0; right: 0; height: 1px; }
+@media (pointer: coarse) {
+    /* On the left, over the stick: the buttons on the right close it again. No blur: it is a pass over the canvas. */
+    .tw-panel { width: min(304px, calc(100vw - 175px * var(--tw-size, 1))); touch-action: pan-y; backdrop-filter: none; -webkit-backdrop-filter: none; }
+    .tw-panel.tw-right { right: auto; left: max(12px, env(safe-area-inset-left)); }
+    .tw-panel .tw-body { overscroll-behavior: contain; }
+    .tw-panel .tw-key, .tw-panel .tw-chip b { display: none; }
+    .tw-panel .tw-row, .tw-panel .tw-swrow { height: 30px; }
+    .tw-panel .tw-range { height: 30px; }
+    .tw-panel .tw-range::-webkit-slider-thumb { width: 14px; height: 22px; margin-top: -10px; }
+    .tw-panel .tw-chip { padding: 9px 10px; }
+    .tw-panel .tw-sw { width: 34px; height: 22px; }
+    .tw-panel .tw-sw::after { width: 14px; height: 18px; }
+    .tw-panel .tw-sw.on::after { left: 17px; }
+}
 .tw-flash { position: absolute; inset: 0; pointer-events: none; background: #e6f8fd; opacity: 0; }
 `
 
@@ -287,11 +301,21 @@ const LENS = [
     { key: 'contrast', label: 'CONTRAST', min: 0.5, max: 1.6, step: 0.01, digits: 2 },
 ]
 
-const HINTS =
-    '<b>WASD</b> fly · <b>Q/E</b> down/up · <b>SHIFT</b> fast<br>' +
-    '<b>WHEEL</b> speed · <b>[ ]</b> roll · <b>, .</b> zoom<br>' +
-    '<b>CLICK</b> or drag the view to look · <b>ESC</b> cursor<br>' +
-    '<b>ENTER</b> save · <b>G</b> thirds · <b>H</b> hide · <b>P</b> exit'
+const HINTS = {
+    touch:
+        '<b>LEFT THUMB</b> fly · <b>UP / DOWN</b> buttons<br>' +
+        '<b>DRAG</b> on the right to look · <b>PINCH</b> to zoom<br>' +
+        '<b>LENS</b> this panel · <b>SAVE</b> · <b>II</b> leave',
+    gamepad:
+        '<b>STICKS</b> fly and look · <b>LB / RB</b> down/up<br>' +
+        '<b>TRIGGERS</b> zoom · <b>VIEW</b> leave<br>' +
+        'On the lower, right, left and upper button: save, leave, this panel, thirds',
+    keys:
+        '<b>WASD</b> fly · <b>Q/E</b> down/up · <b>SHIFT</b> fast<br>' +
+        '<b>WHEEL</b> speed · <b>[ ]</b> roll · <b>, .</b> zoom<br>' +
+        '<b>CLICK</b> or drag the view to look · <b>ESC</b> cursor<br>' +
+        '<b>ENTER</b> save · <b>G</b> thirds · <b>H</b> hide · <b>P</b> exit',
+}
 
 const S = {
     ctx: null,
@@ -318,6 +342,9 @@ const S = {
     // panel
     panel: null,
     panelWanted: true,
+    panelAway: false, // closed by us for a touch screen, not by the player
+    hintsFor: '', // the input mode the footer talks about
+    move: { x: 0, y: 0 },
     lensHost: null,
     lensParams: null, // the post params object the sliders are bound to (rebound if it changes)
     lensRows: [], // { key, uniform, slider, base, user }
@@ -331,6 +358,7 @@ const S = {
     // save
     saveWanted: false,
     saveDownload: true,
+    saveShare: false, // hand it to the phone's share sheet, where "Save Image" is
     saveWaiters: [],
     shotCanvas: null,
     shotCount: 0,
@@ -413,7 +441,7 @@ function buildPanel(ctx) {
     const thirdsChip = makeChip('THIRDS', () => setThirds(!S.thirds), 'G')
     thirdsChip.id = 'tw-photo-thirds'
     chips.append(
-        makeChip('SAVE PNG', () => void requestSave(true), '⏎'),
+        makeChip('SAVE PNG', () => void requestSave(true, ctx.input?.mode === 'touch'), '⏎'),
         thirdsChip,
         makeChip('RESET', () => resetLens(), ''),
         makeChip('EXIT', () => exit(), 'P'),
@@ -421,8 +449,6 @@ function buildPanel(ctx) {
     frame.appendChild(chips)
     S.readout.status = el('div', 'tw-note', 'PNG is the canvas only: panels and guides stay out.')
     frame.appendChild(S.readout.status)
-
-    panel.setHints(HINTS)
 
     const thirds = el('div', 'tw-overlay tw-thirds')
     thirds.id = 'tw-photo-thirds-grid'
@@ -524,6 +550,11 @@ function showPanel(ctx) {
     // A capture is judged as a picture: the instruments stay out unless the URL asks for them.
     const allowed = !ctx.capture || ctx.params.get('panel') === '1'
     S.panel?.setOpen(S.active && S.panelWanted && allowed)
+    const mode = ctx.input?.mode ?? 'keys'
+    if (S.hintsFor !== mode) {
+        S.hintsFor = mode
+        S.panel?.setHints(HINTS[mode])
+    }
 }
 
 function refreshReadout(force) {
@@ -571,6 +602,11 @@ function enter() {
     S.dragY = 0
 
     S.active = true
+    // On a phone the panel is half the picture: it waits for its button.
+    if (ctx.input?.mode === 'touch') {
+        S.panelWanted = false
+        S.panelAway = true
+    }
     time.scale = S.timeScale
     bindLens(ctx)
     applyLens(ctx, true)
@@ -582,6 +618,12 @@ function enter() {
     // For anything styled in CSS: html.photomode is set while photo mode owns the camera.
     document.documentElement.classList.add('photomode')
     ctx.events?.emit('photomode', { active: true })
+}
+
+/** The panel that made room for a thumb is wanted again, by whoever plays next. */
+function panelBack() {
+    if (S.panelAway) S.panelWanted = true
+    S.panelAway = false
 }
 
 function exit() {
@@ -598,6 +640,7 @@ function exit() {
         camera.updateProjectionMatrix()
     }
     S.thirdsEl?.classList.remove('on')
+    panelBack()
     showPanel(ctx)
     document.documentElement.classList.remove('photomode')
     ctx.events?.emit('photomode', { active: false })
@@ -610,7 +653,8 @@ function exit() {
  * A WebGPU canvas only holds its frame until the task that rendered it ends, so the copy is taken inside
  * ctx.renderFrame, straight after the draw.
  */
-function requestSave(download = true) {
+function requestSave(download = true, share = false) {
+    S.saveShare = share
     S.saveWanted = true
     S.saveDownload = download !== false
     return new Promise((resolve) => {
@@ -659,18 +703,43 @@ function grabFrame(ctx) {
             finishSave(null)
             return
         }
-        if (download) {
-            const link = document.createElement('a')
-            link.href = URL.createObjectURL(blob)
-            link.download = name
-            link.click()
-            setTimeout(() => URL.revokeObjectURL(link.href), 4000)
+        const saved = () => setStatus(`SAVED ${name} · ${width} × ${height} · ${(blob.size / 1024).toFixed(0)} KB`)
+        const file = S.saveShare ? shareable(blob, name) : null
+        if (file) {
+            navigator.share({ files: [file] }).then(saved, (error) => {
+                // Closing the sheet is an answer, not a failure.
+                if (error?.name === 'AbortError') return setStatus('NOT SAVED')
+                console.info('[photomode] the share sheet did not open', error)
+                downloadAs(blob, name)
+                saved()
+                ctx.toast?.(`Saved ${name} with the downloads.`, 'info')
+            })
+        } else {
+            if (download) downloadAs(blob, name)
+            saved()
         }
-        setStatus(`SAVED ${name} · ${width} × ${height} · ${(blob.size / 1024).toFixed(0)} KB`)
         finishSave({ name, width, height, bytes: blob.size, blob })
     }, 'image/png')
 
     if (!ctx.capture) S.flashEl?.animate?.([{ opacity: 0.5 }, { opacity: 0 }], { duration: 320, easing: 'ease-out' })
+}
+
+function downloadAs(blob, name) {
+    const link = document.createElement('a')
+    link.href = URL.createObjectURL(blob)
+    link.download = name
+    link.click()
+    setTimeout(() => URL.revokeObjectURL(link.href), 4000)
+}
+
+/** A phone keeps pictures in its photo library, and only the share sheet gets there. */
+function shareable(blob, name) {
+    try {
+        const file = new File([blob], name, { type: 'image/png' })
+        return navigator.canShare?.({ files: [file] }) ? file : null
+    } catch {
+        return null
+    }
 }
 
 // ---- the feature ----------------------------------------------------------------------------------------------
@@ -713,7 +782,11 @@ export const feature = {
             exit,
             toggle: () => (S.active ? exit() : enter()),
             /** Save the next frame; resolves with { name, width, height, bytes, blob } or null. */
-            save: (options) => requestSave(options?.download !== false),
+            save: (options) => requestSave(options?.download !== false, options?.share === true),
+            /** Multiply the field of view: a pinch. */
+            zoom(factor) {
+                if (S.active && factor > 0) S.fov = clamp(S.fov * factor, FOV_MIN_DEG, FOV_MAX_DEG)
+            },
         }
     },
 
@@ -731,6 +804,11 @@ export const feature = {
         }
         if (S.saveWanted) armSave(ctx)
         if (!S.active) return
+        // A controller came or went: other words, and the panel is back where there is room for it.
+        if (S.hintsFor !== input.mode) {
+            if (input.mode !== 'touch') panelBack()
+            showPanel(ctx)
+        }
 
         if (input.pressed('KeyG')) setThirds(!S.thirds)
         if (input.pressed('KeyH')) {
@@ -758,14 +836,11 @@ export const feature = {
         if (input.wheel !== 0) S.speed = clamp(S.speed * 1.25 ** input.wheel, SPEED_MIN_M_S, SPEED_MAX_M_S)
 
         // Fly along the view without the roll, so a tilted horizon does not turn "forward" into a spiral.
-        wish.set(
-            (input.down('KeyD') ? 1 : 0) - (input.down('KeyA') ? 1 : 0),
-            0,
-            (input.down('KeyS') ? 1 : 0) - (input.down('KeyW') ? 1 : 0),
-        )
+        input.readMove(S.move)
+        wish.set(S.move.x, 0, -S.move.y)
         if (wish.lengthSq() > 0) {
             euler.set(S.pitch, S.yaw, 0, 'YXZ')
-            wish.normalize().applyQuaternion(quat.setFromEuler(euler))
+            wish.applyQuaternion(quat.setFromEuler(euler))
         }
         wish.y += (input.down('KeyE') ? 1 : 0) - (input.down('KeyQ') ? 1 : 0)
         const sprint = input.down('ShiftLeft') || input.down('ShiftRight') ? SPRINT : 1

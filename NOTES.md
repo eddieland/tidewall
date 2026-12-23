@@ -80,6 +80,9 @@ next phase starts.
   addons (`research/demos-threejs.md`). We use the cheap, controllable ones (light grid of our own, `ssr`, `ssgi`,
   `traa` by tier) and leave the meshlet pipeline as a follow-up: it replaces the whole draw path and cannot be measured
   here.
+- D14 On-screen controls and controllers press the same codes as the keyboard (`core/input.js`: `set`, `setStick`,
+  `addLook`), each source with its own hands, so no feature knows where an action comes from. `ctx.input.mode` ('keys',
+  'touch', 'gamepad') only decides what is on the screen, what the hints name and whether pointer lock matters.
 
 ## Contract
 
@@ -100,7 +103,7 @@ src/world/                 layout.js, shots.js, kit.js, build.js, colliders.js, 
 src/sim/                   water.js, particles.js, destruct.js, cloth.js
 src/game/                  player.js, weapon.js, enemies.js, director.js, setpiece.js
 src/audio/                 audio.js
-src/ui/                    hud.js, stationlog.js, profiler.js, photomode.js, xray.js
+src/ui/                    hud.js, stationlog.js, touch.js, diag.js, profiler.js, photomode.js, xray.js
 ```
 
 One owner per file per phase. Extend another owner's API by asking for it in your final report, not by editing their

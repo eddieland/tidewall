@@ -5,6 +5,7 @@
 //   only=a,b / off=a,b   feature filters (core/features.js)  hdr=0|1              force the HDR canvas off or on
 //   scale=0.5            override ctx.renderScale            timestamps=0         no GPU timestamp queries
 //   prepare=0|<ms>       leave compiling the shaders to the first frame, or limit the step ahead of it
+//   touch=1|0            on-screen controls on or off, whatever the device looks like
 //   shot=name            start the camera at a shot from world/shots.js
 //   capture=1            capture mode: fixed 1/30 s step, time starts at the shot's t, camera pinned to the shot,
 //                        after frames=N (default 4) frames sets window.__captureReady and window.__stats
@@ -13,6 +14,7 @@ import * as THREE from 'three/webgpu'
 
 import { createContext, createHealth, loadLayout, readVec3 } from './core/context.js'
 import { createFeatures } from './core/features.js'
+import { createGamepad } from './core/gamepad.js'
 import { createReport, describeError } from './core/report.js'
 import { canvasPixelRatio, detectTier } from './core/tiers.js'
 import { bootProgress, bootStatus, bootStep, createToaster, hideBoot, nextPaint, showFatal } from './core/toast.js'
@@ -23,6 +25,7 @@ import {
     probeAdapter,
     restoreCanvasDepth,
 } from './render/renderer.js'
+import { touchSettings } from './ui/touch-settings.js'
 
 const MAX_DT = 1 / 20
 const CAPTURE_DT = 1 / 30
@@ -125,6 +128,28 @@ async function boot() {
     }
     resize()
     window.addEventListener('resize', resize)
+    // Turning an iPhone fires 'resize' before the page has its new shape; the canvas knows when it does.
+    let seenWidth = canvas.clientWidth
+    let seenHeight = canvas.clientHeight
+    if (!capture && typeof ResizeObserver === 'function') {
+        new ResizeObserver(() => {
+            if (canvas.clientWidth === seenWidth && canvas.clientHeight === seenHeight) return
+            seenWidth = canvas.clientWidth
+            seenHeight = canvas.clientHeight
+            resize()
+        }).observe(canvas)
+    }
+
+    if (!capture) {
+        ctx.gamepad = createGamepad(ctx.input, {
+            screen() {
+                if (ctx.api.photomode?.active) return 'photo'
+                const { hud } = ctx.api
+                return hud && hud.visible && (!hud.entered || hud.paused) ? 'menu' : 'play'
+            },
+            lookScale: () => touchSettings.look,
+        })
+    }
 
     // The plain path: what draws when there is no post feature, and what is left when post throws.
     const plainRender = ctx.renderFrame
@@ -245,6 +270,7 @@ async function boot() {
         time.frame++
         ctx.u.time.value = time.t
 
+        ctx.gamepad?.poll(time.realDt)
         features.update(dt)
 
         // The shot owns the camera in a capture, whatever the player feature did this frame.

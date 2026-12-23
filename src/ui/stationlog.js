@@ -23,7 +23,7 @@ const STYLE = `
 .tw-log::backdrop { background: rgba(2, 6, 9, 0.72); }
 .tw-log-page { display: flex; flex-direction: column; max-height: 84vh; padding: 1.6em 1.9em 1.5em; background: rgba(5, 11, 15, 0.97); }
 .tw-log-name { margin: 0.6em 0 0.9em; font-size: 1.6em; font-weight: 700; letter-spacing: 0.24em; color: var(--tw-ink); }
-.tw-log-list { flex: 1; min-height: 6em; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--tw-dim) transparent; }
+.tw-log-list { flex: 1; min-height: 6em; overflow-y: auto; overscroll-behavior: contain; touch-action: pan-y; scrollbar-width: thin; scrollbar-color: var(--tw-dim) transparent; }
 .tw-log-list:focus-visible { outline: 1px solid var(--tw-amber); outline-offset: 0.3em; }
 /* The tide staff: a painted scale down the side, with the water's mark at each day. */
 .tw-log-staff { min-height: 100%; padding: 0.2em 0 0.6em 3.2em; background:
