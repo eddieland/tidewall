@@ -259,7 +259,8 @@ way. The renderer is created through a fallback chain (WebGPU with HDR, WebGPU, 
 post chain throws, the frame falls back to the plain render; if that throws, top-level objects are hidden one by one
 until a frame draws and the culprit is named. GPU validation errors and device loss are counted and shown. The page
 background is a gradient, so even total failure is not a black screen. `?postbreak=all` exercises the post path.
-A WebGPU that does not answer is given up on after a few seconds, and a frame of one single color is noticed.
+A WebGPU that does not answer is given up on after a few seconds, and a frame of one single color is noticed. A load
+that stands still for 6 seconds after the page comes back from the background is reloaded, once (`src/core/resume.js`).
 
 **The report** (`src/core/report.js`, `src/ui/diag.js`). A phone has no console, so the page keeps its own: the browser
 and the graphics chip, tier, backend, scale, frame times, how long each loading step took and every warning and error.
@@ -304,9 +305,9 @@ errors, no GPU errors and exactly one request (the file itself).
 
 `tools/phone.mjs` (`npm run phone`) opens the page as a phone in headless Chromium, on both backends, and breaks it on
 purpose: no WebGPU, no graphics at all, a WebGPU that never answers, a lost device, an empty picture, a post chain that
-throws. `--group hands` plays with several fingers at once and with a made-up controller, `--group layout` checks that
-every button has its place on a small iPhone, a large one and an Android phone, both ways round, and `--group hall`
-takes pictures of the whole demo on all of them, on both backends.
+throws, a page left while it loads. `--group hands` plays with several fingers at once and with a made-up controller,
+`--group layout` checks that every button has its place on a small iPhone, a large one and an Android phone, both ways
+round, and `--group hall` takes pictures of the whole demo on all of them, on both backends.
 
 Two pieces of logic have headless tests that run in Node: the walking body (`src/dev/player-test.mjs`) and the automatic
 scaler against synthetic frame traces (`src/dev/profiler-scaler-test.mjs`). `src/audio/check.mjs` renders the

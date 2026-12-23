@@ -161,7 +161,138 @@ async function lost(backend) {
     await t.close()
 }
 
+// Someone goes to another app while the page loads, and the answer it waited for never comes. Headless pages are never
+// hidden, so the tests say it: __away(true) and __away(false). `lost` is how many page loads lose the answer.
+const LEAVING = `
+    let away = false
+    const real = Object.getOwnPropertyDescriptor(Document.prototype, 'hidden').get
+    // A page that is unloading is hidden too, whatever the test says.
+    const hidden = () => away || real.call(document)
+    Object.defineProperty(document, 'hidden', { get: hidden })
+    Object.defineProperty(document, 'visibilityState', { get: () => (hidden() ? 'hidden' : 'visible') })
+    window.__away = (value) => {
+        away = value
+        document.dispatchEvent(new Event('visibilitychange'))
+    }
+    window.__loads = Number(sessionStorage.getItem('test:loads') ?? 0) + 1
+    sessionStorage.setItem('test:loads', window.__loads)`
+const losingAnswers = (lost) => `${LEAVING}
+    if (window.__loads <= ${lost}) GPUAdapter.prototype.requestDevice = () => {
+        window.__asked = true
+        return new Promise(() => {})
+    }`
+
+async function leave(name, { lost, stay = false }) {
+    const t = await open(name, { query: LIGHT, init: losingAnswers(lost), boot: false })
+    await t.page.waitForFunction(() => window.__asked)
+    if (!stay) {
+        await t.page.evaluate(() => window.__away(true))
+        await t.page.evaluate(() => window.__away(false))
+        await t.page.waitForFunction(() => window.__loads === 2 && window.__report, null, { timeout: 10_000 })
+        const seen = await t.page.evaluate(() => ({
+            text: window.__report.text(),
+            previous: window.__report.previous,
+            // What is on top there, not only what is in the page.
+            shown: (() => {
+                const line = document.getElementById('boot-again')
+                const { left, top, height } = line.getBoundingClientRect()
+                return document.elementFromPoint(left + 20, top + height / 2) === line && line.textContent
+            })(),
+        }))
+        t.check(/started again/.test(seen.shown), 'the reload is explained on the loading screen')
+        t.check(/loading stopped at "Looking for/.test(seen.text), 'and in the report')
+        t.check(seen.previous === null, 'and is not a crash')
+        await t.shot()
+    }
+    return t
+}
+
 const failureCases = [
+    async () => {
+        const t = await leave('left-stalled', { lost: 1 })
+        await t.booted()
+        t.check((await t.page.evaluate(() => window.__ctx?.backend)) === 'webgpu', 'the second load starts, on WebGPU')
+        t.check((await t.page.evaluate(() => window.__loads)) === 2, 'after one reload')
+        const key = await t.page.evaluate(() => sessionStorage.getItem('tidewall:reloaded-after-suspend'))
+        t.check(key === null, 'and a later load may do it again')
+        await t.close()
+    },
+    async () => {
+        const t = await leave('left-always-stalled', { lost: 9 })
+        await t.page.waitForFunction(() => window.__asked)
+        await t.page.evaluate(() => window.__away(true))
+        await t.page.evaluate(() => window.__away(false))
+        await t.booted()
+        t.check((await t.page.evaluate(() => window.__loads)) === 2, 'a load that always stalls is reloaded once')
+        t.check((await t.page.evaluate(() => window.__ctx?.backend)) === 'webgl2', 'and then falls back')
+        await t.close()
+    },
+    async () => {
+        const t = await leave('stayed-stalled', { lost: 9, stay: true })
+        await t.booted()
+        t.check((await t.page.evaluate(() => window.__loads)) === 1, 'nobody left: no reload')
+        await t.close()
+    },
+    async () => {
+        // The screen counts inside one step: that is moving, however long the step is.
+        const t = await open('left-moving', { query: LIGHT, init: losingAnswers(9), boot: false })
+        await t.page.waitForFunction(() => window.__asked)
+        await t.page.evaluate(() => {
+            let n = 0
+            setInterval(() => (document.getElementById('boot-step').textContent = `Counting: ${++n}`), 1000)
+            window.__away(true)
+            window.__away(false)
+        })
+        await t.page.waitForTimeout(8000)
+        t.check((await t.page.evaluate(() => window.__loads)) === 1, 'a screen that moves is left alone')
+        await t.close()
+    },
+    async () => {
+        // The chip is taken away while the page is hidden: the panel comes up, and then the reload.
+        const t = await open('left-device-lost', { query: LIGHT, init: LEAVING, boot: false })
+        await t.page.waitForFunction(() => window.__ctx || window.__booted)
+        const early = await t.page.evaluate(() => {
+            if (window.__booted) return false
+            window.__away(true)
+            window.__ctx.renderer.backend.device.destroy()
+            return true
+        })
+        t.check(early, 'the device goes before the first frame')
+        await t.page.waitForFunction(() => window.__fatal)
+        await t.page.evaluate(() => window.__away(false))
+        await t.page.waitForFunction(() => window.__loads === 2, null, { timeout: 10_000 }).catch(() => {})
+        await t.booted()
+        t.check((await t.page.evaluate(() => window.__loads)) === 2, 'a device lost while away reloads once')
+        t.check(!(await fatalShown(t.page)), 'and the second load starts')
+        const text = await t.page.evaluate(() => window.__report.text())
+        t.check(/took the graphics chip away/.test(text), 'and its report says what had happened')
+        await t.close()
+    },
+    async () => {
+        // The same, but they are copying the report from that panel when the reload would come.
+        const t = await open('left-copying', { query: LIGHT, init: LEAVING, boot: false })
+        await t.page.waitForFunction(() => window.__ctx)
+        await t.page.evaluate(() => {
+            window.__away(true)
+            window.__ctx.renderer.backend.device.destroy()
+        })
+        await t.page.waitForFunction(() => window.__fatal)
+        await t.page.evaluate(() => window.__away(false))
+        await t.page.tap('#fatal [data-do=copy]')
+        await t.page.waitForTimeout(8000)
+        t.check((await t.page.evaluate(() => window.__loads)) === 1, 'a report being copied is not taken away')
+        await t.close()
+    },
+    async () => {
+        const init = `(${HIDE_WEBGPU})();(${HIDE_WEBGL})();${LEAVING}`
+        const t = await open('left-with-panel', { query: LIGHT, init })
+        t.check(await fatalShown(t.page), 'it failed before anyone left')
+        await t.page.evaluate(() => window.__away(true))
+        await t.page.evaluate(() => window.__away(false))
+        await t.page.waitForTimeout(8000)
+        t.check((await t.page.evaluate(() => window.__loads)) === 1, 'the panel stays, to be read and copied')
+        await t.close()
+    },
     () => lost('webgpu'),
     () => lost('webgl'),
     async () => {

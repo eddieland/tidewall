@@ -16,6 +16,7 @@ import { createContext, createHealth, loadLayout, readVec3 } from './core/contex
 import { createFeatures } from './core/features.js'
 import { createGamepad } from './core/gamepad.js'
 import { createReport, describeError } from './core/report.js'
+import { bootSucceeded, reloadStalledBoot } from './core/resume.js'
 import { canvasPixelRatio, detectTier } from './core/tiers.js'
 import { bootProgress, bootStatus, bootStep, createToaster, hideBoot, nextPaint, showFatal } from './core/toast.js'
 import {
@@ -54,6 +55,7 @@ boot().catch((error) => {
 async function boot() {
     const health = createHealth()
     const toast = createToaster({ health, report })
+    if (!capture) reloadStalledBoot(health, report)
 
     // The tier decides whether to ask for an HDR canvas, and that is a renderer constructor option: probe first.
     bootStatus('Station 9 · finding a GPU')
@@ -287,6 +289,7 @@ async function boot() {
         if (rendered === 1) {
             window.__booted = true
             hideBoot()
+            bootSucceeded()
             report.stage('running')
         }
         if (!capture && (rendered === BLANK_CHECK_FRAMES[0] || rendered === BLANK_CHECK_FRAMES[1])) checkBlank()
