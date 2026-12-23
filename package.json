@@ -7,8 +7,10 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
+    "build:single": "node tools/build-single.mjs",
     "preview": "vite preview",
-    "capture": "node tools/capture.mjs"
+    "capture": "node tools/capture.mjs",
+    "smoke": "node tools/smoke.mjs"
   },
   "dependencies": {
     "three": "0.187.0"
