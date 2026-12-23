@@ -1,437 +1,394 @@
 <!doctype html>
 <html lang="en">
-  <head>
-    <meta charset="utf-8" />
-    <meta
-      name="viewport"
-      content="width=device-width, initial-scale=1, viewport-fit=cover"
-    />
-    <meta name="color-scheme" content="dark" />
-    <title>TIDEWALL</title>
-    <meta
-      name="claude:search"
-      content="TIDEWALL is a first-person WebGPU tech demo built with three.js: a flooded brutalist flood-control cistern at night in a storm. Walk and wade through a hall of giant concrete pillars, shoot, toggle a photo mode, an X-ray view of each rendering technique and a profiler. Dark, cinematic, volumetric fog, rain and reflections; an atmospheric FPS vertical slice."
-    />
-    <style>
-      :root {
-        --ink: #dfe9ee;
-        --dim: #7f95a1;
-        --cyan: #5fe1ff;
-        --sodium: #ffb347;
-        --red: #ff5a4d;
-        --panel: rgba(8, 16, 22, 0.78);
-        font-family:
-          ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, monospace;
-        font-size: 13px;
-      }
-      html,
-      body {
-        margin: 0;
-        width: 100%;
-        height: 100%;
-        overflow: hidden;
-        color: var(--ink);
-        /* Never plain black: if nothing can draw, this storm-night gradient is what is left. */
-        background:
-          radial-gradient(120% 80% at 50% 110%, #1d4250 0%, transparent 60%),
-          radial-gradient(60% 40% at 78% 8%, #3a2a16 0%, transparent 70%),
-          linear-gradient(180deg, #071018 0%, #0c1c26 55%, #132c36 100%);
-      }
-      #view {
-        position: fixed;
-        inset: 0;
-        width: 100%;
-        height: 100%;
-        display: block;
-        outline: none;
-        touch-action: none;
-      }
-      #ui {
-        position: fixed;
-        inset: 0;
-        pointer-events: none;
-      }
-
-      /* Boot overlay: one progress line per feature. */
-      #boot {
-        position: fixed;
-        inset: 0;
-        display: flex;
-        flex-direction: column;
-        align-items: center;
-        justify-content: center;
-        gap: 18px;
-        background: inherit;
-        transition: opacity 0.6s ease;
-      }
-      #boot.done {
-        opacity: 0;
-        pointer-events: none;
-      }
-      #boot h1 {
-        margin: 0;
-        font-size: 34px;
-        font-weight: 600;
-        letter-spacing: 0.55em;
-        text-indent: 0.55em;
-        color: var(--ink);
-        text-shadow: 0 0 24px rgba(95, 225, 255, 0.35);
-      }
-      #boot .sub {
-        color: var(--dim);
-        letter-spacing: 0.2em;
-        text-transform: uppercase;
-        font-size: 11px;
-      }
-      #boot p {
-        box-sizing: border-box;
-        width: min(520px, 86vw);
-        margin: 0;
-        line-height: 1.5;
-      }
-      #boot-step {
-        min-height: 1.5em;
-      }
-      #boot-bar {
-        width: min(520px, 86vw);
-        height: 3px;
-        background: rgba(127, 149, 161, 0.25);
-      }
-      #boot-bar i {
-        display: block;
-        width: 0;
-        height: 100%;
-        background: var(--cyan);
-      }
-      #boot-slow {
-        color: var(--sodium);
-      }
-      /* No touch controls exist: say so where a finger is the only pointer. */
-      #boot .touch-note {
-        display: none;
-        padding: 8px 12px;
-        border-left: 3px solid var(--sodium);
-        background: var(--panel);
-      }
-      @media (hover: none) and (pointer: coarse) {
-        #boot .touch-note {
-          display: block;
-        }
-      }
-      #boot-lines {
-        font-size: 11px;
-        width: min(520px, 86vw);
-        max-height: 50vh;
-        overflow: hidden;
-        display: grid;
-        grid-template-columns: 1fr 1fr;
-        gap: 2px 28px;
-      }
-      .boot-line {
-        display: flex;
-        justify-content: space-between;
-        gap: 12px;
-        white-space: nowrap;
-        color: var(--dim);
-      }
-      .boot-line b {
-        font-weight: 400;
-        overflow: hidden;
-        text-overflow: ellipsis;
-      }
-      .boot-line.loading {
-        color: var(--ink);
-      }
-      .boot-line.ok i {
-        color: var(--cyan);
-      }
-      .boot-line.skipped i {
-        color: var(--sodium);
-      }
-      .boot-line.failed,
-      .boot-line.failed i {
-        color: var(--red);
-      }
-      .boot-line i {
-        font-style: normal;
-      }
-
-      /* Toast stack. */
-      #toasts {
-        position: fixed;
-        left: 14px;
-        bottom: 14px;
-        display: flex;
-        flex-direction: column-reverse;
-        gap: 6px;
-        max-width: min(560px, 80vw);
-        pointer-events: none;
-      }
-      .toast {
-        padding: 7px 11px;
-        background: var(--panel);
-        border-left: 3px solid var(--cyan);
-        backdrop-filter: blur(6px);
-        line-height: 1.35;
-        overflow-wrap: anywhere;
-        transition: opacity 0.4s ease;
-      }
-      .toast.warn {
-        border-left-color: var(--sodium);
-      }
-      .toast.error {
-        border-left-color: var(--red);
-      }
-      .toast.out {
-        opacity: 0;
-      }
-
-      /* Fatal panel: shown when nothing can render. The gradient behind it is the body's. */
-      #fatal {
-        position: fixed;
-        inset: 0;
-        z-index: 50; /* above every panel of the demo, the report's included */
-        display: none;
-        align-items: center;
-        justify-content: center;
-        background:
-          radial-gradient(
-            90% 70% at 50% 100%,
-            rgba(255, 90, 77, 0.16) 0%,
-            transparent 70%
-          ),
-          linear-gradient(180deg, #0a141c 0%, #11242e 100%);
-        pointer-events: auto;
-      }
-      #fatal.on {
-        display: flex;
-      }
-      #fatal .card {
-        box-sizing: border-box;
-        width: min(680px, 92vw);
-        max-height: 94%;
-        overflow: auto;
-        padding: clamp(14px, 4vh, 26px) clamp(16px, 4vw, 30px);
-        background: var(--panel);
-        border: 1px solid rgba(255, 90, 77, 0.45);
-        box-shadow: 0 30px 80px rgba(0, 0, 0, 0.55);
-      }
-      #fatal h2 {
-        margin: 0 0 10px;
-        font-size: 16px;
-        letter-spacing: 0.2em;
-        text-transform: uppercase;
-        color: var(--red);
-      }
-      #fatal p {
-        margin: 8px 0;
-        line-height: 1.5;
-      }
-      #fatal pre {
-        margin: 12px 0 0;
-        padding: 10px 12px;
-        max-height: 30vh;
-        overflow: auto;
-        white-space: pre-wrap;
-        overflow-wrap: anywhere;
-        user-select: text;
-        -webkit-user-select: text;
-        color: var(--dim);
-        background: rgba(0, 0, 0, 0.35);
-      }
-      #fatal-actions {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 8px;
-        margin-top: 14px;
-      }
-      #fatal-actions button,
-      #boot-help button {
-        min-height: 44px;
-        padding: 0 16px;
-        font: inherit;
-        color: var(--cyan);
-        background: rgba(95, 225, 255, 0.07);
-        border: 1px solid rgba(95, 225, 255, 0.45);
-        border-radius: 0;
-        cursor: pointer;
-        touch-action: manipulation;
-      }
-
-      /* Capture mode: the frame is judged, so boot and toasts stay out of it (they are reported as data). */
-      html.capture #boot,
-      html.capture #toasts {
-        display: none;
-      }
-    </style>
-  </head>
-  <body>
-    <canvas id="view" tabindex="0"></canvas>
-    <div id="ui"></div>
-    <div id="toasts" role="status" aria-live="polite"></div>
-    <div id="boot">
-      <h1>TIDEWALL</h1>
-      <div class="sub" id="boot-status">Station 9 · starting</div>
-      <p>
-        Building the scene. The hall, the water and the sound are generated here
-        in your browser, not downloaded. A slower graphics chip needs longer.
-      </p>
-      <div id="boot-bar"><i></i></div>
-      <p id="boot-step" role="status">Downloading the demo</p>
-      <div id="boot-slow" hidden>
-        <p>
-          This step is taking longer than usual. If nothing changes for a
-          minute, try one of these.
-        </p>
-        <div id="boot-help">
-          <button type="button" data-do="reload">Try again</button>
-          <button type="button" data-do="other">
-            Try the other graphics mode
-          </button>
-          <button type="button" data-do="copy">Copy report</button>
-        </div>
-      </div>
-      <p class="touch-note">
-        Tidewall needs a computer with a keyboard and mouse. It has no touch
-        controls.
-      </p>
-      <div id="boot-lines"></div>
-    </div>
-    <div id="fatal" role="alert">
-      <div class="card">
-        <h2 id="fatal-title">Tidewall cannot start</h2>
-        <p id="fatal-text">The renderer could not be created.</p>
-        <p id="fatal-advice">
-          This demo needs WebGPU, or WebGL 2 as a fallback. Use a current
-          Safari, Chrome or Edge, or switch between the two graphics modes with
-          the button below.
-        </p>
-        <div id="fatal-actions">
-          <button type="button" data-do="reload">Try again</button>
-          <button type="button" data-do="other">
-            Try the other graphics mode
-          </button>
-          <button type="button" data-do="copy">Copy report</button>
-          <button type="button" data-do="dismiss" hidden>
-            Carry on anyway
-          </button>
-        </div>
-        <pre id="fatal-detail"></pre>
-      </div>
-    </div>
-    <script>
-      // Runs before the module: if main.js or one of its imports fails to load or to evaluate, say so on
-      // the fatal panel instead of leaving an empty page. Once main.js runs (it sets __mainStarted) it
-      // reports its own failures, and a stray error from one feature must not cover a demo that works.
-      (function () {
-        var $ = function (id) {
-          return document.getElementById(id);
-        };
-        var usual = {
-          title: $("fatal-title").textContent,
-          advice: $("fatal-advice").textContent,
-        };
-        // options: title, advice (replaces the paragraph), dismiss (true: offer to carry on without a fix)
-        function fatal(text, detail, options) {
-          options = options || {};
-          $("fatal").classList.add("on");
-          $("fatal-title").textContent = options.title || usual.title;
-          $("fatal-advice").textContent = options.advice || usual.advice;
-          if (text) $("fatal-text").textContent = text;
-          document.querySelector("[data-do=dismiss]").hidden =
-            options.dismiss !== true;
-          var pre = $("fatal-detail");
-          if (detail) pre.textContent += (pre.textContent ? "\n" : "") + detail;
-          window.__fatal = { text: text, detail: pre.textContent };
-        }
-        window.__showFatal = fatal;
-
-        function reportText() {
-          var own = window.__fatal
-            ? window.__fatal.text + "\n" + window.__fatal.detail + "\n\n"
-            : "";
-          try {
-            if (window.__report) return own + window.__report.text();
-          } catch (e) {
-            own += "The report itself failed: " + e + "\n";
-          }
-          return (
-            own +
-            navigator.userAgent +
-            "\n" +
-            location.pathname +
-            location.search
-          );
-        }
-        // Shown as text as well: if the clipboard is refused, a long press can still select it.
-        function copy(button) {
-          var text = reportText();
-          var said = function (ok) {
-            button.textContent = ok ? "Copied" : "Select the text below";
-            if (ok) return;
-            // From the loading screen there is no panel yet, and nothing is wrong enough for one to stay.
-            if (!window.__fatal) {
-              $("fatal-title").textContent = "Report";
-              $("fatal-text").textContent =
-                "The browser does not let the page copy. Select this text:";
-              $("fatal-advice").textContent = "";
-              document.querySelector("[data-do=dismiss]").hidden = false;
-              $("fatal").classList.add("on");
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+        <meta name="color-scheme" content="dark" />
+        <title>TIDEWALL</title>
+        <meta
+            name="claude:search"
+            content="TIDEWALL is a first-person WebGPU tech demo built with three.js: a flooded brutalist flood-control cistern at night in a storm. Walk and wade through a hall of giant concrete pillars, shoot, toggle a photo mode, an X-ray view of each rendering technique and a profiler. Dark, cinematic, volumetric fog, rain and reflections; an atmospheric FPS vertical slice."
+        />
+        <style>
+            :root {
+                --ink: #dfe9ee;
+                --dim: #7f95a1;
+                --cyan: #5fe1ff;
+                --sodium: #ffb347;
+                --red: #ff5a4d;
+                --panel: rgba(8, 16, 22, 0.78);
+                font-family: ui-monospace, 'SF Mono', 'Cascadia Mono', Menlo, Consolas, monospace;
+                font-size: 13px;
             }
-            $("fatal-detail").textContent = text;
-          };
-          if (!navigator.clipboard) return said(false);
-          navigator.clipboard.writeText(text).then(
-            function () {
-              said(true);
-            },
-            function () {
-              said(false);
-            },
-          );
-        }
-        document.addEventListener("click", function (e) {
-          var button = e.target.closest && e.target.closest("[data-do]");
-          if (!button) return;
-          var act = button.dataset.do;
-          if (act === "copy") return copy(button);
-          if (act === "dismiss") return $("fatal").classList.remove("on");
-          var query = new URLSearchParams(location.search);
-          if (act === "other") {
-            // What is running now, if it got that far; otherwise what the address asked for.
-            var gl = window.__ctx
-              ? window.__ctx.backend === "webgl2"
-              : query.get("backend") === "webgl";
-            query.set("backend", gl ? "webgpu" : "webgl");
-          }
-          if (query.toString() === location.search.slice(1)) location.reload();
-          else location.search = query.toString();
-        });
-        if (/[?&]capture=1/.test(location.search))
-          document.documentElement.classList.add("capture");
-        // Capturing, so a script that fails to load (which does not bubble) is seen too.
-        window.addEventListener(
-          "error",
-          function (e) {
-            if (window.__mainStarted) return;
-            var src = e.target && e.target.src;
-            fatal(
-              "The demo failed to start.",
-              src ? "Could not load " + src : e.message || String(e),
-            );
-          },
-          true,
-        );
-        window.addEventListener("unhandledrejection", function (e) {
-          var r = e.reason;
-          if (window.__mainStarted) return;
-          fatal(
-            "The demo failed to start.",
-            (r && (r.stack || r.message)) || String(r),
-          );
-        });
-      })();
-    </script>
-    <script type="module" src="./src/main.js"></script>
-  </body>
+            html,
+            body {
+                margin: 0;
+                width: 100%;
+                height: 100%;
+                overflow: hidden;
+                color: var(--ink);
+                /* Never plain black: if nothing can draw, this storm-night gradient is what is left. */
+                background:
+                    radial-gradient(120% 80% at 50% 110%, #1d4250 0%, transparent 60%),
+                    radial-gradient(60% 40% at 78% 8%, #3a2a16 0%, transparent 70%),
+                    linear-gradient(180deg, #071018 0%, #0c1c26 55%, #132c36 100%);
+            }
+            #view {
+                position: fixed;
+                inset: 0;
+                width: 100%;
+                height: 100%;
+                display: block;
+                outline: none;
+                touch-action: none;
+            }
+            #ui {
+                position: fixed;
+                inset: 0;
+                pointer-events: none;
+            }
+
+            /* Boot overlay: one progress line per feature. */
+            #boot {
+                position: fixed;
+                inset: 0;
+                display: flex;
+                flex-direction: column;
+                align-items: center;
+                justify-content: center;
+                gap: 18px;
+                background: inherit;
+                transition: opacity 0.6s ease;
+            }
+            #boot.done {
+                opacity: 0;
+                pointer-events: none;
+            }
+            #boot h1 {
+                margin: 0;
+                font-size: 34px;
+                font-weight: 600;
+                letter-spacing: 0.55em;
+                text-indent: 0.55em;
+                color: var(--ink);
+                text-shadow: 0 0 24px rgba(95, 225, 255, 0.35);
+            }
+            #boot .sub {
+                color: var(--dim);
+                letter-spacing: 0.2em;
+                text-transform: uppercase;
+                font-size: 11px;
+            }
+            #boot p {
+                box-sizing: border-box;
+                width: min(520px, 86vw);
+                margin: 0;
+                line-height: 1.5;
+            }
+            #boot-step {
+                min-height: 1.5em;
+            }
+            #boot-bar {
+                width: min(520px, 86vw);
+                height: 3px;
+                background: rgba(127, 149, 161, 0.25);
+            }
+            #boot-bar i {
+                display: block;
+                width: 0;
+                height: 100%;
+                background: var(--cyan);
+            }
+            #boot-slow {
+                color: var(--sodium);
+            }
+            /* No touch controls exist: say so where a finger is the only pointer. */
+            #boot .touch-note {
+                display: none;
+                padding: 8px 12px;
+                border-left: 3px solid var(--sodium);
+                background: var(--panel);
+            }
+            @media (hover: none) and (pointer: coarse) {
+                #boot .touch-note {
+                    display: block;
+                }
+            }
+            #boot-lines {
+                font-size: 11px;
+                width: min(520px, 86vw);
+                max-height: 50vh;
+                overflow: hidden;
+                display: grid;
+                grid-template-columns: 1fr 1fr;
+                gap: 2px 28px;
+            }
+            .boot-line {
+                display: flex;
+                justify-content: space-between;
+                gap: 12px;
+                white-space: nowrap;
+                color: var(--dim);
+            }
+            .boot-line b {
+                font-weight: 400;
+                overflow: hidden;
+                text-overflow: ellipsis;
+            }
+            .boot-line.loading {
+                color: var(--ink);
+            }
+            .boot-line.ok i {
+                color: var(--cyan);
+            }
+            .boot-line.skipped i {
+                color: var(--sodium);
+            }
+            .boot-line.failed,
+            .boot-line.failed i {
+                color: var(--red);
+            }
+            .boot-line i {
+                font-style: normal;
+            }
+
+            /* Toast stack. */
+            #toasts {
+                position: fixed;
+                left: 14px;
+                bottom: 14px;
+                display: flex;
+                flex-direction: column-reverse;
+                gap: 6px;
+                max-width: min(560px, 80vw);
+                pointer-events: none;
+            }
+            .toast {
+                padding: 7px 11px;
+                background: var(--panel);
+                border-left: 3px solid var(--cyan);
+                backdrop-filter: blur(6px);
+                line-height: 1.35;
+                overflow-wrap: anywhere;
+                transition: opacity 0.4s ease;
+            }
+            .toast.warn {
+                border-left-color: var(--sodium);
+            }
+            .toast.error {
+                border-left-color: var(--red);
+            }
+            .toast.out {
+                opacity: 0;
+            }
+
+            /* Fatal panel: shown when nothing can render. The gradient behind it is the body's. */
+            #fatal {
+                position: fixed;
+                inset: 0;
+                z-index: 50; /* above every panel of the demo, the report's included */
+                display: none;
+                align-items: center;
+                justify-content: center;
+                background:
+                    radial-gradient(90% 70% at 50% 100%, rgba(255, 90, 77, 0.16) 0%, transparent 70%),
+                    linear-gradient(180deg, #0a141c 0%, #11242e 100%);
+                pointer-events: auto;
+            }
+            #fatal.on {
+                display: flex;
+            }
+            #fatal .card {
+                box-sizing: border-box;
+                width: min(680px, 92vw);
+                max-height: 94%;
+                overflow: auto;
+                padding: clamp(14px, 4vh, 26px) clamp(16px, 4vw, 30px);
+                background: var(--panel);
+                border: 1px solid rgba(255, 90, 77, 0.45);
+                box-shadow: 0 30px 80px rgba(0, 0, 0, 0.55);
+            }
+            #fatal h2 {
+                margin: 0 0 10px;
+                font-size: 16px;
+                letter-spacing: 0.2em;
+                text-transform: uppercase;
+                color: var(--red);
+            }
+            #fatal p {
+                margin: 8px 0;
+                line-height: 1.5;
+            }
+            #fatal pre {
+                margin: 12px 0 0;
+                padding: 10px 12px;
+                max-height: 30vh;
+                overflow: auto;
+                white-space: pre-wrap;
+                overflow-wrap: anywhere;
+                user-select: text;
+                -webkit-user-select: text;
+                color: var(--dim);
+                background: rgba(0, 0, 0, 0.35);
+            }
+            #fatal-actions {
+                display: flex;
+                flex-wrap: wrap;
+                gap: 8px;
+                margin-top: 14px;
+            }
+            #fatal-actions button,
+            #boot-help button {
+                min-height: 44px;
+                padding: 0 16px;
+                font: inherit;
+                color: var(--cyan);
+                background: rgba(95, 225, 255, 0.07);
+                border: 1px solid rgba(95, 225, 255, 0.45);
+                border-radius: 0;
+                cursor: pointer;
+                touch-action: manipulation;
+            }
+
+            /* Capture mode: the frame is judged, so boot and toasts stay out of it (they are reported as data). */
+            html.capture #boot,
+            html.capture #toasts {
+                display: none;
+            }
+        </style>
+    </head>
+    <body>
+        <canvas id="view" tabindex="0"></canvas>
+        <div id="ui"></div>
+        <div id="toasts" role="status" aria-live="polite"></div>
+        <div id="boot">
+            <h1>TIDEWALL</h1>
+            <div class="sub" id="boot-status">Station 9 · starting</div>
+            <p>
+                Building the scene. The hall, the water and the sound are generated here in your browser, not
+                downloaded. A slower graphics chip needs longer.
+            </p>
+            <div id="boot-bar"><i></i></div>
+            <p id="boot-step" role="status">Downloading the demo</p>
+            <div id="boot-slow" hidden>
+                <p>This step is taking longer than usual. If nothing changes for a minute, try one of these.</p>
+                <div id="boot-help">
+                    <button type="button" data-do="reload">Try again</button>
+                    <button type="button" data-do="other">Try the other graphics mode</button>
+                    <button type="button" data-do="copy">Copy report</button>
+                </div>
+            </div>
+            <p class="touch-note">Tidewall needs a computer with a keyboard and mouse. It has no touch controls.</p>
+            <div id="boot-lines"></div>
+        </div>
+        <div id="fatal" role="alert">
+            <div class="card">
+                <h2 id="fatal-title">Tidewall cannot start</h2>
+                <p id="fatal-text">The renderer could not be created.</p>
+                <p id="fatal-advice">
+                    This demo needs WebGPU, or WebGL 2 as a fallback. Use a current Safari, Chrome or Edge, or switch
+                    between the two graphics modes with the button below.
+                </p>
+                <div id="fatal-actions">
+                    <button type="button" data-do="reload">Try again</button>
+                    <button type="button" data-do="other">Try the other graphics mode</button>
+                    <button type="button" data-do="copy">Copy report</button>
+                    <button type="button" data-do="dismiss" hidden>Carry on anyway</button>
+                </div>
+                <pre id="fatal-detail"></pre>
+            </div>
+        </div>
+        <script>
+            // Runs before the module: if main.js or one of its imports fails to load or to evaluate, say so on
+            // the fatal panel instead of leaving an empty page. Once main.js runs (it sets __mainStarted) it
+            // reports its own failures, and a stray error from one feature must not cover a demo that works.
+            ;(function () {
+                var $ = function (id) {
+                    return document.getElementById(id)
+                }
+                var usual = { title: $('fatal-title').textContent, advice: $('fatal-advice').textContent }
+                // options: title, advice (replaces the paragraph), dismiss (true: offer to carry on without a fix)
+                function fatal(text, detail, options) {
+                    options = options || {}
+                    $('fatal').classList.add('on')
+                    $('fatal-title').textContent = options.title || usual.title
+                    $('fatal-advice').textContent = options.advice || usual.advice
+                    if (text) $('fatal-text').textContent = text
+                    document.querySelector('[data-do=dismiss]').hidden = options.dismiss !== true
+                    var pre = $('fatal-detail')
+                    if (detail) pre.textContent += (pre.textContent ? '\n' : '') + detail
+                    window.__fatal = { text: text, detail: pre.textContent }
+                }
+                window.__showFatal = fatal
+
+                function reportText() {
+                    var own = window.__fatal ? window.__fatal.text + '\n' + window.__fatal.detail + '\n\n' : ''
+                    try {
+                        if (window.__report) return own + window.__report.text()
+                    } catch (e) {
+                        own += 'The report itself failed: ' + e + '\n'
+                    }
+                    return own + navigator.userAgent + '\n' + location.pathname + location.search
+                }
+                // Shown as text as well: if the clipboard is refused, a long press can still select it.
+                function copy(button) {
+                    var text = reportText()
+                    var said = function (ok) {
+                        button.textContent = ok ? 'Copied' : 'Select the text below'
+                        if (ok) return
+                        // From the loading screen there is no panel yet, and nothing is wrong enough for one to stay.
+                        if (!window.__fatal) {
+                            $('fatal-title').textContent = 'Report'
+                            $('fatal-text').textContent = 'The browser does not let the page copy. Select this text:'
+                            $('fatal-advice').textContent = ''
+                            document.querySelector('[data-do=dismiss]').hidden = false
+                            $('fatal').classList.add('on')
+                        }
+                        $('fatal-detail').textContent = text
+                    }
+                    if (!navigator.clipboard) return said(false)
+                    navigator.clipboard.writeText(text).then(
+                        function () {
+                            said(true)
+                        },
+                        function () {
+                            said(false)
+                        },
+                    )
+                }
+                document.addEventListener('click', function (e) {
+                    var button = e.target.closest && e.target.closest('[data-do]')
+                    if (!button) return
+                    var act = button.dataset.do
+                    if (act === 'copy') return copy(button)
+                    if (act === 'dismiss') return $('fatal').classList.remove('on')
+                    var query = new URLSearchParams(location.search)
+                    if (act === 'other') {
+                        // What is running now, if it got that far; otherwise what the address asked for.
+                        var gl = window.__ctx ? window.__ctx.backend === 'webgl2' : query.get('backend') === 'webgl'
+                        query.set('backend', gl ? 'webgpu' : 'webgl')
+                    }
+                    if (query.toString() === location.search.slice(1)) location.reload()
+                    else location.search = query.toString()
+                })
+                if (/[?&]capture=1/.test(location.search)) document.documentElement.classList.add('capture')
+                // Capturing, so a script that fails to load (which does not bubble) is seen too.
+                window.addEventListener(
+                    'error',
+                    function (e) {
+                        if (window.__mainStarted) return
+                        var src = e.target && e.target.src
+                        fatal('The demo failed to start.', src ? 'Could not load ' + src : e.message || String(e))
+                    },
+                    true,
+                )
+                window.addEventListener('unhandledrejection', function (e) {
+                    var r = e.reason
+                    if (window.__mainStarted) return
+                    fatal('The demo failed to start.', (r && (r.stack || r.message)) || String(r))
+                })
+            })()
+        </script>
+        <script type="module" src="./src/main.js"></script>
+    </body>
 </html>
