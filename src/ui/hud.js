@@ -286,7 +286,6 @@ let state = null
 
 function build(ctx) {
     const root = el('div', 'tw-hud')
-    root.setAttribute('aria-hidden', 'true')
     const style = el('style')
     style.textContent = STYLE
     root.append(style)
@@ -444,6 +443,8 @@ function build(ctx) {
 
     const relock = el('div', 'tw-relock tw-hide', 'Click to take control')
     root.append(low, hurt.node, alert.node, game, relock, controls, pause, title)
+    // Drawn for the eye, many times a second. The title card and the pause panel can be read out.
+    for (const layer of [low, hurt.node, alert.node, game, relock]) layer.setAttribute('aria-hidden', 'true')
 
     // What changed lately: a way in on the title card and at the foot of the pause panel, if the build knew.
     const log = createStationLog(root)
@@ -707,12 +708,14 @@ export const feature = {
         listen(window, 'keydown', (event) => {
             if (s.hidden || event.repeat) return
             if (event.code === 'Tab') {
+                // On the title card and the pause panel it walks their buttons.
+                if (!s.entered || s.paused) return
                 // Tab would walk the browser's focus out of the canvas.
                 event.preventDefault()
                 s.tabDown = true
                 return
             }
-            if (event.code === 'KeyL' && (!s.entered || s.paused)) {
+            if (event.code === 'KeyL' && !event.ctrlKey && !event.metaKey && !event.altKey && (!s.entered || s.paused)) {
                 dom.log?.open()
                 return
             }

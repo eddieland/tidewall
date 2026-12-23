@@ -47,7 +47,6 @@ In play (the same list as the in-game card, H or Tab):
 | Space         | Jump                                                     |
 | C             | Crouch                                                   |
 | F             | Flashlight                                               |
-| L             | Station log: what changed (title card and pause)         |
 | V             | Free camera (noclip): W A S D, Q down, E or Space up     |
 | P             | Photo mode                                               |
 | X             | X-ray panel                                              |
@@ -55,6 +54,8 @@ In play (the same list as the in-game card, H or Tab):
 | Esc           | Pause panel: quality tier and the list of techniques     |
 | 1 2 3         | While paused or with the profiler open: reload on a tier |
 | H / Tab       | Controls card (H toggles, Tab shows while held)          |
+
+L opens the station log, what changed lately, from the title card and the pause panel (`src/ui/stationlog.js`).
 
 Photo mode (P pauses the simulation and detaches the camera):
 

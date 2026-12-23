@@ -15,7 +15,7 @@ const STYLE = `
 .tw-log-door kbd { margin: 0; padding: 0.22em 0.56em 0.12em 0.7em; font: inherit; color: var(--tw-ink); border: 1px solid var(--tw-dim); }
 .tw-log-door i { width: 0.6em; height: 0.6em; border-radius: 50%; background: var(--tw-amber); box-shadow: 0 0 0.7em var(--tw-amber); }
 .tw-log-door i[hidden] { display: none; }
-.tw-title > .tw-log-door { position: absolute; left: 2.9em; top: 4.6em; font-size: 0.9em; }
+.tw-title > .tw-log-door { position: absolute; left: 2.08em; top: 4.6em; font-size: 0.9em; }
 .tw-foot > .tw-log-door { float: right; margin: -12px 0; }
 @media (hover: none) and (pointer: coarse) { .tw-log-door kbd { display: none; } }
 
@@ -146,13 +146,25 @@ export function createStationLog(host) {
         // The station's own keys wait: Enter would start the game, Escape would end the pause.
         log.addEventListener('keydown', (event) => {
             event.stopPropagation()
-            if (event.code === 'KeyL') log.close()
+            if (event.code === 'KeyL' && !event.repeat && !event.ctrlKey && !event.metaKey && !event.altKey) log.close()
         })
+        // Tab past the last button leaves the page's focus outside the book, where a key would reach the station.
+        const hold = (event) => {
+            if (log.contains(event.target)) return
+            event.stopImmediatePropagation()
+            event.preventDefault()
+            if (event.code === 'Escape') log.close()
+            else list.focus()
+        }
+        window.addEventListener('keydown', hold, true)
         // A press beside the page lands on the dialog itself, and so does the second of a double press on the button.
         log.addEventListener('click', (event) => {
             if (event.target === log && performance.now() - opened > 400) log.close()
         })
-        log.addEventListener('close', () => log.remove())
+        log.addEventListener('close', () => {
+            window.removeEventListener('keydown', hold, true)
+            log.remove()
+        })
         host.append(log)
         log.showModal()
         const opened = performance.now()
