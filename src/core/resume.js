@@ -46,7 +46,8 @@ export function reloadStalledBoot(health, report) {
             // Without storage there is no way to count, so leave the page alone (it says what to try by itself).
             try {
                 if (sessionStorage.getItem(RELOADED_KEY)) return
-                sessionStorage.setItem(RELOADED_KEY, words('boot-step') || TOLD)
+                const why = window.__fatal ? ` (${window.__fatal.text})` : ''
+                sessionStorage.setItem(RELOADED_KEY, `"${words('boot-step')}"${why}`)
             } catch {
                 return
             }
@@ -54,6 +55,12 @@ export function reloadStalledBoot(health, report) {
         }, STALL_MS)
     }
     document.addEventListener('visibilitychange', onVisibility)
+    // Whoever presses something on the message panel or among the loading screen's buttons has taken over.
+    for (const type of ['pointerdown', 'keydown']) {
+        document.addEventListener(type, (event) => {
+            if (event.target.closest?.('#fatal, #boot-help')) clearTimeout(timer)
+        })
+    }
 }
 
 /** After the reload: say that it happened, on the loading screen (it covers the toasts) and in the report. */
@@ -62,7 +69,7 @@ function sayWhy(report) {
         const step = sessionStorage.getItem(RELOADED_KEY)
         if (!step || step === TOLD) return
         sessionStorage.setItem(RELOADED_KEY, TOLD)
-        report.note('resume', `loading stopped at "${step}" while the page was away; reloaded`)
+        report.note('resume', `loading stopped at ${step} while the page was away; reloaded`)
         const line = document.getElementById('boot-again')
         if (!line) return
         line.textContent = 'Loading had stopped while you were away, so it started again.'

@@ -237,6 +237,23 @@ const failureCases = [
         await t.booted()
         t.check((await t.page.evaluate(() => window.__loads)) === 2, 'a device lost while away reloads once')
         t.check(!(await fatalShown(t.page)), 'and the second load starts')
+        const text = await t.page.evaluate(() => window.__report.text())
+        t.check(/took the graphics chip away/.test(text), 'and its report says what had happened')
+        await t.close()
+    },
+    async () => {
+        // The same, but they are copying the report from that panel when the reload would come.
+        const t = await open('left-copying', { query: LIGHT, init: LEAVING, boot: false })
+        await t.page.waitForFunction(() => window.__ctx)
+        await t.page.evaluate(() => {
+            window.__away(true)
+            window.__ctx.renderer.backend.device.destroy()
+        })
+        await t.page.waitForFunction(() => window.__fatal)
+        await t.page.evaluate(() => window.__away(false))
+        await t.page.tap('#fatal [data-do=copy]')
+        await t.page.waitForTimeout(8000)
+        t.check((await t.page.evaluate(() => window.__loads)) === 1, 'a report being copied is not taken away')
         await t.close()
     },
     async () => {
