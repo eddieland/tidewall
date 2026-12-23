@@ -154,7 +154,7 @@ export function createContext({ renderer, canvas, backend, caps, tier, params, h
 
         // Beyond the contract's list, provided by the skeleton:
         health,
-        input: createInput(canvas),
+        input: createInput(canvas, { touch: params?.get('touch') }),
         /** The DOM layer over the canvas, for the HUD and panels (pointer-events: none by default). */
         ui: document.getElementById('ui'),
         /** True in capture mode (?capture=1): fixed time step, camera pinned to the shot, no pointer lock. */

@@ -57,6 +57,33 @@ In play (the same list as the in-game card, H or Tab):
 
 L opens the station log, what changed lately, from the title card and the pause panel (`src/ui/stationlog.js`).
 
+On a phone or a tablet the controls are on the screen, and the hints and the card name those:
+
+| On the screen    | Action                                                                     |
+| ---------------- | -------------------------------------------------------------------------- |
+| Left thumb       | Walk: the stick is where the thumb lands. All the way out is sprint        |
+| Drag, right half | Look. Dragging from Fire or Jump looks too, so aiming does not end a burst |
+| Fire, Reload     | Hold to fire; reload                                                       |
+| Jump, Crouch     | Jump; crouch is a switch                                                   |
+| Light, Sprint    | Flashlight; sprint until the stick is let go                               |
+| Pause            | The panel: photo mode, tiers, controls, button size, opacity, look speed   |
+| Pause, held      | The report, with a button that copies it                                   |
+
+In photo mode the stick flies, a drag looks, a pinch zooms, Lens opens the panel, Save hands the picture to the
+phone's share sheet and the pause button leaves.
+
+With a controller connected (one that the browser maps to its standard layout) the on-screen controls go away, and they
+come back without it (a browser only shows a controller to the page after one of its buttons was pressed). It works on a
+computer as well:
+
+| Controller         | Action                                                  |
+| ------------------ | ------------------------------------------------------- |
+| Left, right stick  | Walk, look                                              |
+| RT                 | Fire                                                    |
+| LT, or left click  | Sprint                                                  |
+| A, B, X, Y         | Jump, crouch (held), reload, flashlight                 |
+| Menu, View         | Pause panel (d-pad and A work in it), photo mode        |
+
 Photo mode (P pauses the simulation and detaches the camera):
 
 | Key              | Action                                        |
@@ -82,6 +109,7 @@ Boot and quality:
 | Parameter                        | Effect                                                             |
 | -------------------------------- | ------------------------------------------------------------------ |
 | `tier=ultra\|high\|low\|phone`   | Override tier detection                                            |
+| `touch=1\|0`                     | On-screen controls on or off, whatever the device looks like       |
 | `backend=webgl`                  | Force the WebGL 2 backend                                          |
 | `hdr=0\|1`                       | Force the extended-range canvas off or on                          |
 | `peak=4`                         | HDR peak as a multiple of SDR white                                |
@@ -275,7 +303,10 @@ and a renamed copy served from another folder both booted on software WebGPU wit
 errors, no GPU errors and exactly one request (the file itself).
 
 `tools/phone.mjs` (`npm run phone`) opens the page as a phone in headless Chromium, on both backends, and breaks it on
-purpose: no WebGPU, no graphics at all, a WebGPU that never answers, a lost device, an empty picture.
+purpose: no WebGPU, no graphics at all, a WebGPU that never answers, a lost device, an empty picture, a post chain that
+throws. `--group hands` plays with several fingers at once and with a made-up controller, `--group layout` checks that
+every button has its place on a small iPhone, a large one and an Android phone, both ways round, and `--group hall`
+takes pictures of the whole demo on all of them, on both backends.
 
 Two pieces of logic have headless tests that run in Node: the walking body (`src/dev/player-test.mjs`) and the automatic
 scaler against synthetic frame traces (`src/dev/profiler-scaler-test.mjs`). `src/audio/check.mjs` renders the
@@ -291,7 +322,8 @@ Not verified:
 - **HDR output has never been seen.** The extended-range canvas path and the display-peak curve are written from the
   specification and compile; nobody has looked at them on an HDR display.
 - **Pointer lock and real input are untested.** Headless captures pin the camera. Mouse look, the feel of the controller
-  and the gun, and the pause-on-lock-loss flow have not been tried by a person.
+  and the gun, and the pause-on-lock-loss flow have not been tried by a person. The same goes for thumbs on glass, for
+  Safari, and for a real controller.
 - **Audio has not been heard.** The sounds were measured offline, not listened to in the hall.
 - **The WebGL 2 fallback** has been captured on software GL only.
 - **GPU timestamp queries** work on SwiftShader; whether the scaler's use of them is right on a tile-based GPU is

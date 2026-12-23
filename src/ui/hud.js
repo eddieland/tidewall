@@ -5,7 +5,10 @@
 // { text, seconds, speaker }), a damage vignette ('player:hurt' { amount }), a soft amber edge pulse on
 // 'enemy:alert', a controls card (H toggles, Tab holds) and a pause panel (Escape or pointer-lock loss) with the
 // tier selector and the technique list from ctx.features.list(). Both the title card and the pause panel lead to the
-// station log (stationlog.js; L opens it).
+// station log (stationlog.js; L opens it). On a touch screen the panel also has photo mode, full screen and the sliders
+// for the on-screen controls, and it is where the controls are listed.
+//
+// Every hint names what the player has in hand: keys, the screen (ui/touch.js) or a controller (ctx.input.mode).
 //
 // URL: ?hud=0 hides everything. In capture mode the HUD is hidden unless ?hud=1 (the in-game HUD, with
 // stand-in readouts where the player or weapon feature is absent), ?hud=title, pause, controls, hurt or dead.
@@ -16,7 +19,9 @@
 // Everything animated runs on prebuilt Web Animations (cancel + play), so update() only compares numbers and
 // writes the DOM when one of them changed. UI timers use ctx.time.realDt; the ambient script uses sim time.
 
+import { isPhone } from '../core/tiers.js'
 import { createStationLog } from './stationlog.js'
+import { setTouchSetting, TOUCH_RANGES, touchSettings } from './touch-settings.js'
 
 const STYLE = `
 .tw-hud {
@@ -135,8 +140,6 @@ const STYLE = `
 }
 .tw-title-sub { display: flex; align-items: center; gap: 1.1em; margin-top: 1.2em; font-size: 1.05em; letter-spacing: 0.34em; color: var(--tw-c); }
 .tw-title-sub::before { content: ''; width: 3.4em; height: 1px; background: var(--tw-amber); }
-.tw-title-touch { display: none; box-sizing: border-box; width: min(28em, 86vw); margin: 1.6em 0 0; white-space: normal; text-transform: none; letter-spacing: 0.04em; padding: 0.7em 0.9em; border-left: 3px solid var(--tw-amber); background: rgba(8, 16, 22, 0.78); line-height: 1.5; color: var(--tw-ink); }
-@media (hover: none) and (pointer: coarse) { .tw-title-touch { display: block; } }
 .tw-title-enter { position: absolute; left: 0; right: 0; bottom: 8.5%; text-align: center; font-size: 0.92em; letter-spacing: 0.5em; text-indent: 0.5em; color: var(--tw-ink); animation: tw-breathe 2.6s ease-in-out infinite; }
 .tw-title-enter::before, .tw-relock::before { content: '[ '; color: var(--tw-amber); }
 .tw-title-enter::after, .tw-relock::after { content: ' ]'; color: var(--tw-amber); }
@@ -181,26 +184,105 @@ const STYLE = `
 .tw-foot kbd { display: inline-block; margin: 0 0.5em 0 1.4em; border-bottom-width: 1px; }
 .tw-foot kbd:first-child { margin-left: 0; }
 
+/* Buttons and sliders that only a touch screen or a controller needs. */
+.tw-more { display: none; }
+.tw-touch .tw-more, .tw-pad .tw-more { display: block; }
+.tw-touch .tw-foot, .tw-pad .tw-foot { display: none; }
+.tw-more h2 { margin-top: 1.4em; }
+.tw-slider { display: flex; align-items: center; gap: 1em; margin-top: 0.5em; font-size: 0.86em; }
+.tw-slider span { flex: none; width: 10.5em; white-space: nowrap; }
+.tw-slider input { flex: 1; min-width: 0; height: 2.8em; margin: 0; accent-color: var(--tw-c); touch-action: pan-y; }
+.tw-more .tw-keys { grid-template-columns: auto 1fr; gap: 0.5em 1em; margin-top: 0.9em; }
+.tw-more .tw-keys span { padding: 0; white-space: normal; }
+.tw-pad .tw-slider-size, .tw-pad .tw-slider-opacity { display: none; }
+.tw-pad .tw-pause :focus { outline: 2px solid var(--tw-amber); outline-offset: 2px; }
+
+/* A phone: text by its short side, everything inside the safe area, readouts away from both thumbs. */
+.tw-touch {
+    --l: max(env(safe-area-inset-left), 12px); --r: max(env(safe-area-inset-right), 10px);
+    --t: max(env(safe-area-inset-top), 8px); --b: max(env(safe-area-inset-bottom), 12px);
+    font-size: clamp(11px, 3vmin, 15px); -webkit-tap-highlight-color: transparent;
+}
+.tw-touch .tw-brief { left: var(--l); top: calc(var(--t) + 0.3em); max-width: 44vw; }
+.tw-touch .tw-hint { display: none; }
+.tw-touch.tw-pad .tw-hint { display: block; top: auto; bottom: var(--b); right: var(--r); }
+.tw-touch.tw-pad .tw-cluster { right: var(--r); }
+.tw-touch .tw-cluster { top: var(--t); bottom: auto; right: calc(var(--r) + max(44px, clamp(52px, 15.5vmin, 68px) * var(--tw-size, 1) * 0.8) + 12px); gap: 0.45em; }
+.tw-touch .tw-vitals-tag { display: none; }
+.tw-touch .tw-mag { font-size: 2.2em; }
+.tw-touch .tw-caption { bottom: calc(var(--b) + 0.4em); max-width: calc(100vw - 480px * var(--tw-size, 1)); min-width: 16em; font-size: 0.95em; }
+.tw-touch .tw-title-head { left: var(--l); right: var(--r); top: calc(var(--t) + 0.6em); gap: 2em; }
+.tw-touch .tw-title > .tw-log-door { left: var(--l); top: calc(var(--t) + 2.6em); }
+.tw-more .tw-log-door { margin-top: 0.7em; }
+.tw-touch .tw-title-block { left: max(var(--l), 6vw); bottom: 26%; }
+.tw-touch .tw-title-foot { right: var(--r); bottom: calc(var(--b) + 0.2em); }
+.tw-touch .tw-pause { padding: var(--t) var(--r) var(--b) var(--l); }
+.tw-touch .tw-pause-panel { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0 2em; width: 100%; max-height: 100%; padding: 1.2em 1.4em; overflow-y: auto; overscroll-behavior: contain; touch-action: pan-y; -webkit-overflow-scrolling: touch; }
+.tw-touch .tw-pause-sub { white-space: normal; }
+.tw-touch .tw-btn { min-height: 44px; }
+.tw-touch .tw-resume { margin: 1em 0 0; }
+.tw-touch .tw-tier-head, .tw-pad .tw-tier-head { margin-top: 1.6em; }
+.tw-touch .tw-tech, .tw-pad .tw-tech { overflow: visible; margin-top: 1.6em; grid-column: 1 / -1; }
+.tw-pad .tw-pause-panel { overflow-y: auto; }
+.tw-touch .tw-tech-row { white-space: normal; }
+.tw-touch .tw-tech-row b { width: 12em; }
+@media (orientation: portrait) {
+    .tw-touch .tw-brief { top: calc(var(--t) + 5.2em); max-width: 70vw; }
+    .tw-touch .tw-caption { bottom: calc(var(--b) + 300px * var(--tw-size, 1)); max-width: 92vw; width: 92vw; }
+    .tw-touch .tw-pause-panel { grid-template-columns: minmax(0, 1fr); }
+    .tw-touch .tw-title-sub { letter-spacing: 0.14em; }
+    .tw-touch .tw-title-head span + span { display: none; }
+    .tw-touch .tw-title-enter { bottom: 14%; }
+}
+
 @keyframes tw-blink { from { opacity: 1; } to { opacity: 0.25; } }
 @keyframes tw-breathe { 0%, 100% { opacity: 0.45; } 50% { opacity: 1; } }
 /* A capture takes a handful of frames: nothing may be caught half way through a fade. */
 .tw-static, .tw-static * { transition: none !important; animation: none !important; }
 `
 
-const CONTROLS = [
-    ['W A S D', 'Move'],
-    ['Mouse', 'Look'],
-    ['Click', 'Fire'],
-    ['R', 'Reload'],
-    ['F', 'Flashlight'],
-    ['V', 'Free camera'],
-    ['P', 'Photo mode'],
-    ['X', 'X-ray panel'],
-    ['`', 'Profiler'],
-    ['Esc', 'Pause · quality tier'],
-    ['1 2 3', 'Tier, while paused'],
-    ['H / Tab', 'This card'],
-]
+const CONTROLS = {
+    keys: [
+        ['W A S D', 'Move'],
+        ['Mouse', 'Look'],
+        ['Click', 'Fire'],
+        ['R', 'Reload'],
+        ['F', 'Flashlight'],
+        ['V', 'Free camera'],
+        ['P', 'Photo mode'],
+        ['X', 'X-ray panel'],
+        ['`', 'Profiler'],
+        ['Esc', 'Pause · quality tier'],
+        ['1 2 3', 'Tier, while paused'],
+        ['H / Tab', 'This card'],
+    ],
+    touch: [
+        ['Left thumb', 'Walk; the stick is where you touch'],
+        ['All the way', 'Sprint, or tap Sprint'],
+        ['Drag right', 'Look around'],
+        ['Fire', 'Hold to fire, drag to aim'],
+        ['Reload', 'Reload'],
+        ['Jump', 'Jump'],
+        ['Crouch', 'Tap for down, tap for up'],
+        ['Light', 'Flashlight'],
+        ['II', 'This panel'],
+    ],
+    gamepad: [
+        ['Left stick', 'Walk'],
+        ['Right stick', 'Look'],
+        ['RT', 'Fire'],
+        ['X', 'Reload'],
+        ['A', 'Jump'],
+        ['B', 'Crouch, held'],
+        ['LT', 'Sprint, or click the left stick'],
+        ['Y', 'Flashlight'],
+        ['View', 'Photo mode'],
+        ['Menu', 'This panel'],
+    ],
+}
+/** The same buttons on a PlayStation controller. */
+const PLAYSTATION = { RT: 'R2', LT: 'L2', X: 'Square', A: 'Cross', B: 'Circle', Y: 'Triangle', View: 'Create', Menu: 'Options' }
+const ENTER_TEXT = { keys: 'Click to enter', touch: 'Tap to enter', gamepad: 'Press a button to enter' }
 
 // In the profiler's key order (1 low, 2 high, 3 ultra), so the digits mean the same thing in both panels.
 const TIERS = [
@@ -388,7 +470,6 @@ function build(ctx) {
     // Controls card.
     const controls = el('div', 'tw-controls tw-plate tw-hide')
     const keys = el('div', 'tw-keys')
-    for (const [key, what] of CONTROLS) keys.append(el('kbd', '', key), el('span', '', what))
     controls.append(el('h2', '', 'TW-9 // Operator controls'), keys)
 
     // Pause panel.
@@ -397,13 +478,26 @@ function build(ctx) {
     const left = el('div')
     const resume = el('button', 'tw-btn tw-resume', 'Resume')
     resume.type = 'button'
-    resume.append(el('small', '', 'Click'))
+    const resumeHow = el('small')
+    resume.append(resumeHow)
+    const photo = el('button', 'tw-btn', 'Photo mode')
+    photo.type = 'button'
+    const actions = el('div', 'tw-more')
+    actions.append(photo)
+    // Not on an iPhone, which has no full screen for pages (its home screen is the way there).
+    let full = null
+    if (document.fullscreenEnabled) {
+        full = el('button', 'tw-btn', 'Full screen')
+        full.type = 'button'
+        actions.append(full)
+    }
     left.append(
         el('h2', '', 'TW-9 // Hold'),
         el('div', 'tw-pause-name', 'Tidewall'),
         el('div', 'tw-pause-sub', 'Pumps offline · water rising'),
         resume,
-        el('h2', '', 'Quality tier'),
+        actions,
+        el('h2', 'tw-tier-head', 'Quality tier'),
     )
     const tierButtons = TIERS.map(([name, label, note], i) => {
         const button = el('button', `tw-btn${ctx.tier?.name === name ? ' tw-current' : ''}`, `${i}  ${label}`)
@@ -426,7 +520,22 @@ function build(ctx) {
     ]) {
         foot.append(el('kbd', '', key), what)
     }
-    panel.append(left, tech, foot)
+    // The controls and their settings, for hands without a keyboard to press H on.
+    const hands = el('div', 'tw-more')
+    const handKeys = el('div', 'tw-keys')
+    const sliders = el('div')
+    sliders.append(el('h2', '', 'Settings'))
+    for (const [key, label] of [['size', 'Button size'], ['opacity', 'Opacity'], ['look', 'Look speed']]) {
+        const [, min, max, step] = TOUCH_RANGES[key]
+        const row = el('label', `tw-slider tw-slider-${key}`)
+        const input = el('input')
+        Object.assign(input, { type: 'range', min, max, step, value: touchSettings[key] })
+        input.addEventListener('input', () => setTouchSetting(key, Number(input.value)))
+        row.append(el('span', '', label), input)
+        sliders.append(row)
+    }
+    hands.append(el('h2', '', 'Controls'), handKeys, sliders)
+    panel.append(left, hands, tech, foot)
     pause.append(panel)
 
     // Title card.
@@ -437,10 +546,10 @@ function build(ctx) {
     const sub = el('div', 'tw-title-sub', 'Station 9 flood-control cistern')
     block.append(el('h1', 'tw-title-name', 'Tidewall'), sub)
     const backendName = ctx.backend === 'webgpu' ? 'WebGPU' : 'WebGL 2'
-    const footText = `${backendName} · ${ctx.tier?.name ?? 'auto'} tier${ctx.caps?.hdr ? ' · HDR' : ''} · H for controls`
-    // Shown on touch screens only (the style above): there are no touch controls.
-    block.append(el('p', 'tw-title-touch', 'Needs a computer with a keyboard and mouse. There are no touch controls.'))
-    title.append(head, block, el('div', 'tw-title-enter', 'Click to enter'), el('div', 'tw-title-foot', footText))
+    const footText = `${backendName} · ${ctx.tier?.name ?? 'auto'} tier${ctx.caps?.hdr ? ' · HDR' : ''}`
+    const enter = el('div', 'tw-title-enter')
+    const titleFoot = el('div', 'tw-title-foot')
+    title.append(head, block, enter, titleFoot)
 
     const relock = el('div', 'tw-relock tw-hide', 'Click to take control')
     root.append(low, hurt.node, alert.node, game, relock, controls, pause, title)
@@ -452,6 +561,7 @@ function build(ctx) {
     if (log) {
         title.append(log.door())
         foot.append(log.door())
+        actions.append(log.door()) // the foot is a line of keys, and hidden where there are none
     }
 
     return {
@@ -481,14 +591,84 @@ function build(ctx) {
         captionSpeaker,
         captionText,
         controls,
+        keys,
+        handKeys,
+        enter,
+        titleFoot,
+        footText,
         pause,
         panel,
         resume,
+        resumeHow,
+        photo,
+        full,
         tierButtons,
         techList,
         title,
         relock,
         log,
+    }
+}
+
+/** Say everything in terms of what the player has in hand. */
+function speak(s, mode) {
+    const { dom, ctx } = s
+    s.mode = mode
+    const small = mode === 'touch' || (mode === 'gamepad' && isPhone())
+    dom.root.classList.toggle('tw-touch', small)
+    document.documentElement.classList.toggle('touch-ui', small) // index.html moves the toasts
+    dom.root.classList.toggle('tw-pad', mode === 'gamepad')
+    const playstation = mode === 'gamepad' && ctx.gamepad?.playstation === true
+    for (const host of [dom.keys, dom.handKeys]) {
+        host.textContent = ''
+        for (const [key, what] of CONTROLS[mode]) {
+            host.append(el('kbd', '', playstation ? (PLAYSTATION[key] ?? key) : key), el('span', '', what))
+        }
+    }
+    dom.enter.textContent = ENTER_TEXT[mode]
+    dom.titleFoot.textContent = dom.footText + (mode === 'keys' ? ' · H for controls' : '')
+    dom.resumeHow.textContent = { keys: 'Click', touch: '', gamepad: playstation ? 'Options' : 'Menu' }[mode]
+    dom.hint.replaceChildren(
+        el('b', '', mode === 'keys' ? 'H' : playstation ? 'Options' : 'Menu'),
+        mode === 'keys' ? 'Controls' : 'Pause and controls',
+    )
+}
+
+/** The pause panel with a controller: up and down walk through it, left and right turn a slider. */
+function navigate(s) {
+    const { ctx, dom } = s
+    const { input } = ctx
+    const book = dom.root.querySelector('.tw-log')
+    if (input.pressed('Pad1')) return book ? book.close() : setPaused(s, false)
+    const items = [...(book ?? dom.pause).querySelectorAll('button, input')].filter((node) => node.offsetParent !== null)
+    if (items.length === 0) return
+    const at = items.indexOf(document.activeElement)
+    const step = (input.pressed('Pad13') ? 1 : 0) - (input.pressed('Pad12') ? 1 : 0)
+    if (step !== 0) items[at < 0 ? 0 : (at + step + items.length) % items.length].focus()
+    const node = items[at]
+    if (!node) return
+    if (input.pressed('Pad0')) node.click()
+    const turn = (input.pressed('Pad15') ? 1 : 0) - (input.pressed('Pad14') ? 1 : 0)
+    if (turn !== 0 && node.type === 'range') {
+        if (turn > 0) node.stepUp()
+        else node.stepDown()
+        node.dispatchEvent(new Event('input'))
+    }
+}
+
+function startPhoto(s) {
+    setPaused(s, false)
+    s.ctx.api.photomode?.enter?.()
+}
+
+function toggleFullScreen() {
+    if (document.fullscreenElement) void document.exitFullscreen?.()
+    else {
+        document.documentElement
+            .requestFullscreen?.({ navigationUI: 'hide' })
+            // Android turns the phone for us; anything else says no, and that is fine.
+            .then(() => screen.orientation?.lock?.('landscape'))
+            .catch(() => {})
     }
 }
 
@@ -546,6 +726,7 @@ export const feature = {
             entered: false,
             enteredAtT: 0,
             enteredRealS: 0,
+            mode: '',
             paused: false,
             pausedSim: false,
             unlockPendingS: -1,
@@ -649,6 +830,7 @@ export const feature = {
         }
 
         if (off) return
+        speak(s, preview ? 'keys' : (ctx.input?.mode ?? 'keys'))
 
         if (preview) {
             // Stills for review: put the HUD in the state the URL names, with no fades and no input.
@@ -699,6 +881,12 @@ export const feature = {
             if (event.target !== dom.pause) return
             setPaused(s, false)
             ctx.input?.requestLock?.()
+        })
+        listen(dom.photo, 'click', () => startPhoto(s))
+        if (dom.full) listen(dom.full, 'click', toggleFullScreen)
+        // Away from the page is not playing: hold the station until the player is back and says so.
+        listen(document, 'visibilitychange', () => {
+            if (document.hidden && ctx.api.photomode?.active !== true) setPaused(s, true)
         })
         for (const button of dom.tierButtons) {
             listen(button, 'click', (event) => {
@@ -754,6 +942,7 @@ export const feature = {
             dom.root.classList.toggle('tw-hide', hidden)
         }
         const locked = ctx.input?.locked === true
+        if (!s.preview && ctx.input && ctx.input.mode !== s.mode) speak(s, ctx.input.mode)
         if (hidden || s.preview) {
             if (s.preview) readouts(s)
             // Photo mode drops the pointer lock itself: leaving it must not read as "the player pressed Escape".
@@ -765,12 +954,20 @@ export const feature = {
         if (!s.entered) {
             // Another feature's click handler may have taken the lock first: that is an entry too.
             if (locked) enterGame(s, false)
+            if (s.mode === 'gamepad' && anyPadButton(ctx.input)) enterGame(s, true)
             s.wasLocked = locked
             return
+        }
+        if (s.mode === 'gamepad') {
+            if (ctx.input.pressed('Pad9')) {
+                dom.root.querySelector('.tw-log')?.close()
+                setPaused(s, !s.paused)
+            } else if (s.paused) navigate(s)
         }
 
         // Pause on the edge of losing pointer lock, after a beat in which a panel that took the mouse on purpose
         // (photo mode, X-ray) can say so.
+        const gained = locked && !s.wasLocked
         if (s.wasLocked && !locked) s.unlockPendingS = PAUSE_GRACE_S
         if (locked) s.unlockPendingS = -1
         s.wasLocked = locked
@@ -778,11 +975,11 @@ export const feature = {
             s.unlockPendingS -= realDt
             if (s.unlockPendingS < 0 && !s.paused && !otherPanelOpen(ctx)) setPaused(s, true)
         }
-        if (s.paused && locked) setPaused(s, false)
+        if (s.paused && gained) setPaused(s, false)
         if (locked) s.everLocked = true
 
         // Out of a panel with the mouse still free: say how to get it back, without stopping the world.
-        const relock = s.everLocked && !locked && !s.paused && s.unlockPendingS < 0 && !otherPanelOpen(ctx)
+        const relock = s.mode === 'keys' && s.everLocked && !locked && !s.paused && s.unlockPendingS < 0 && !otherPanelOpen(ctx)
         if (relock !== s.relockShown) {
             s.relockShown = relock
             dom.relock.classList.toggle('tw-hide', !relock)
@@ -808,6 +1005,11 @@ export const feature = {
         if (!s || s.off) return
         s.dom.root.style.visibility = on ? '' : 'hidden'
     },
+}
+
+function anyPadButton(input) {
+    for (let i = 0; i < 10; i++) if (input.pressed(`Pad${i}`)) return true
+    return false
 }
 
 function otherPanelOpen(ctx) {
@@ -857,6 +1059,8 @@ function setPaused(s, on) {
     s.paused = on
     s.unlockPendingS = -1
     if (on) {
+        // Not every pause starts by losing the mouse: a controller's menu button, a finger, a hidden page.
+        if (ctx.input?.locked) ctx.input.exitLock()
         fillTechniques(ctx, dom.techList)
         // Hold the sim only if nobody else is already scaling time, and hand back exactly what was taken.
         if ((ctx.time.scale ?? 1) === 1) {
@@ -868,6 +1072,7 @@ function setPaused(s, on) {
         s.pausedSim = false
     }
     dom.pause.classList.toggle('tw-hide', !on)
+    document.documentElement.classList.toggle('paused', on) // on a phone the toasts would lie on the panel
     dom.game.classList.toggle('tw-out', on)
     ctx.events.emit('pause', { on })
 }

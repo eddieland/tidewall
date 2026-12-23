@@ -28,6 +28,9 @@ const MAX_HUMS = 6
 const LAMP_HEAR_M = 22
 const LAMP_LEVEL = { sodium: 0.08, tube: 0.11, cyan: 0.03, red: 0.04, beacon: 0.05 }
 
+/** On an iPhone the finger has to come up before it counts as a gesture; elsewhere going down is enough. */
+const GESTURES = ['pointerdown', 'pointerup', 'touchend', 'click', 'keydown']
+
 const state = {
     ctx: null,
     ac: null,
@@ -189,9 +192,14 @@ function unlock() {
 function stopListening() {
     const handler = state.gestureHandler
     if (!handler) return
-    window.removeEventListener('pointerdown', handler, true)
-    window.removeEventListener('keydown', handler, true)
+    for (const type of GESTURES) window.removeEventListener(type, handler, true)
     state.gestureHandler = null
+}
+
+function startListening() {
+    if (state.gestureHandler) return
+    state.gestureHandler = () => unlock()
+    for (const type of GESTURES) window.addEventListener(type, state.gestureHandler, true)
 }
 
 function readWorld(ctx) {
@@ -412,15 +420,22 @@ export const feature = {
         state.data = prepareData(DATA_SAMPLE_RATE)
         state.data.impulse(state.zone)
 
-        state.gestureHandler = () => unlock()
-        window.addEventListener('pointerdown', state.gestureHandler, true)
-        window.addEventListener('keydown', state.gestureHandler, true)
+        startListening()
         // A hidden tab should not keep raining.
         document.addEventListener('visibilitychange', () => {
             const ac = state.ac
             if (!ac || !state.unlocked) return
             if (document.hidden) void ac.suspend().catch(() => {})
-            else void ac.resume().catch(() => {})
+            else {
+                // An iPhone that took a call in between only starts again from a tap: wait for one until it runs.
+                startListening()
+                void ac
+                    .resume()
+                    .then(() => {
+                        if (ac.state === 'running') stopListening()
+                    })
+                    .catch(() => {})
+            }
         })
     },
 

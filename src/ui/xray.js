@@ -579,7 +579,9 @@ export const feature = {
         const early = Number.parseInt(ctx.params.get('xray') ?? '', 10)
         if (SHADING_VIEWS.some((view) => view.n === early)) ctx.u.debugView.value = early
 
-        if (!ctx.capture) ctx.toast?.('X: X-ray view of every technique · P: photo mode and free camera', 'info')
+        if (!ctx.capture && ctx.input.mode === 'keys') {
+            ctx.toast?.('X: X-ray view of every technique · P: photo mode and free camera', 'info')
+        }
 
         ctx.api.xray = {
             get open() {

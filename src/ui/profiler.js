@@ -228,7 +228,7 @@ export const feature = {
                 const key = TIER_KEYS.indexOf(lower.name)
                 ctx.toast(
                     `Still over the ${Math.round(targetFps)} fps budget on ${tier.name}: ` +
-                        `open the profiler (\`) and press ${key} to reload on the ${lower.name} tier.`,
+                        `${reloadHow(key)} to reload on the ${lower.name} tier.`,
                     'warn',
                 )
                 return true
@@ -259,6 +259,9 @@ export const feature = {
         const above = tier.name === 'phone' ? undefined : TIERS[TIER_ORDER[tier.level + 1]]
         let canPromote = auto && above !== undefined && tier.detected !== 'override' && ctx.backend === 'webgpu'
         let headroomS = 0
+        const reloadHow = (key) =>
+            ctx.input?.mode === 'keys' ? `open the profiler (\`) and press ${key}` : 'pause and tap its button'
+
         function watchHeadroom(frameMs) {
             const roomy =
                 scaler.step === 0 &&
@@ -270,8 +273,8 @@ export const feature = {
             if (headroomS < HEADROOM_AFTER_S) return
             canPromote = false
             ctx.toast(
-                `This GPU has room to spare on ${tier.name}: open the profiler (\`) and press ` +
-                    `${tier.level + 2} to reload on the ${above.name} tier.`,
+                `This GPU has room to spare on ${tier.name}: ` +
+                    `${reloadHow(tier.level + 2)} to reload on the ${above.name} tier.`,
                 'info',
             )
         }
