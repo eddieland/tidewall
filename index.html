@@ -1,0 +1,252 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+        <meta name="color-scheme" content="dark" />
+        <title>TIDEWALL</title>
+        <style>
+            :root {
+                --ink: #dfe9ee;
+                --dim: #7f95a1;
+                --cyan: #5fe1ff;
+                --sodium: #ffb347;
+                --red: #ff5a4d;
+                --panel: rgba(8, 16, 22, 0.78);
+                font-family: ui-monospace, 'SF Mono', 'Cascadia Mono', Menlo, Consolas, monospace;
+                font-size: 13px;
+            }
+            html,
+            body {
+                margin: 0;
+                width: 100%;
+                height: 100%;
+                overflow: hidden;
+                color: var(--ink);
+                /* Never plain black: if nothing can draw, this storm-night gradient is what is left. */
+                background:
+                    radial-gradient(120% 80% at 50% 110%, #1d4250 0%, transparent 60%),
+                    radial-gradient(60% 40% at 78% 8%, #3a2a16 0%, transparent 70%),
+                    linear-gradient(180deg, #071018 0%, #0c1c26 55%, #132c36 100%);
+            }
+            #view {
+                position: fixed;
+                inset: 0;
+                width: 100%;
+                height: 100%;
+                display: block;
+                outline: none;
+                touch-action: none;
+            }
+            #ui {
+                position: fixed;
+                inset: 0;
+                pointer-events: none;
+            }
+
+            /* Boot overlay: one progress line per feature. */
+            #boot {
+                position: fixed;
+                inset: 0;
+                display: flex;
+                flex-direction: column;
+                align-items: center;
+                justify-content: center;
+                gap: 18px;
+                background: inherit;
+                transition: opacity 0.6s ease;
+            }
+            #boot.done {
+                opacity: 0;
+                pointer-events: none;
+            }
+            #boot h1 {
+                margin: 0;
+                font-size: 34px;
+                font-weight: 600;
+                letter-spacing: 0.55em;
+                text-indent: 0.55em;
+                color: var(--ink);
+                text-shadow: 0 0 24px rgba(95, 225, 255, 0.35);
+            }
+            #boot .sub {
+                color: var(--dim);
+                letter-spacing: 0.2em;
+                text-transform: uppercase;
+                font-size: 11px;
+            }
+            #boot-lines {
+                width: min(520px, 86vw);
+                max-height: 50vh;
+                overflow: hidden;
+                display: grid;
+                grid-template-columns: 1fr 1fr;
+                gap: 2px 28px;
+            }
+            .boot-line {
+                display: flex;
+                justify-content: space-between;
+                gap: 12px;
+                white-space: nowrap;
+                color: var(--dim);
+            }
+            .boot-line b {
+                font-weight: 400;
+                overflow: hidden;
+                text-overflow: ellipsis;
+            }
+            .boot-line.loading {
+                color: var(--ink);
+            }
+            .boot-line.ok i {
+                color: var(--cyan);
+            }
+            .boot-line.skipped i {
+                color: var(--sodium);
+            }
+            .boot-line.failed,
+            .boot-line.failed i {
+                color: var(--red);
+            }
+            .boot-line i {
+                font-style: normal;
+            }
+
+            /* Toast stack. */
+            #toasts {
+                position: fixed;
+                left: 14px;
+                bottom: 14px;
+                display: flex;
+                flex-direction: column-reverse;
+                gap: 6px;
+                max-width: min(560px, 80vw);
+                pointer-events: none;
+            }
+            .toast {
+                padding: 7px 11px;
+                background: var(--panel);
+                border-left: 3px solid var(--cyan);
+                backdrop-filter: blur(6px);
+                line-height: 1.35;
+                overflow-wrap: anywhere;
+                transition: opacity 0.4s ease;
+            }
+            .toast.warn {
+                border-left-color: var(--sodium);
+            }
+            .toast.error {
+                border-left-color: var(--red);
+            }
+            .toast.out {
+                opacity: 0;
+            }
+
+            /* Fatal panel: shown when nothing can render. The gradient behind it is the body's. */
+            #fatal {
+                position: fixed;
+                inset: 0;
+                display: none;
+                align-items: center;
+                justify-content: center;
+                background:
+                    radial-gradient(90% 70% at 50% 100%, rgba(255, 90, 77, 0.16) 0%, transparent 70%),
+                    linear-gradient(180deg, #0a141c 0%, #11242e 100%);
+                pointer-events: auto;
+            }
+            #fatal.on {
+                display: flex;
+            }
+            #fatal .card {
+                width: min(620px, 88vw);
+                padding: 26px 30px;
+                background: var(--panel);
+                border: 1px solid rgba(255, 90, 77, 0.45);
+                box-shadow: 0 30px 80px rgba(0, 0, 0, 0.55);
+            }
+            #fatal h2 {
+                margin: 0 0 10px;
+                font-size: 16px;
+                letter-spacing: 0.2em;
+                text-transform: uppercase;
+                color: var(--red);
+            }
+            #fatal p {
+                margin: 8px 0;
+                line-height: 1.5;
+            }
+            #fatal pre {
+                margin: 12px 0 0;
+                padding: 10px 12px;
+                max-height: 30vh;
+                overflow: auto;
+                white-space: pre-wrap;
+                overflow-wrap: anywhere;
+                color: var(--dim);
+                background: rgba(0, 0, 0, 0.35);
+            }
+            #fatal a {
+                color: var(--cyan);
+            }
+
+            /* Capture mode: the frame is judged, so boot and toasts stay out of it (they are reported as data). */
+            html.capture #boot,
+            html.capture #toasts {
+                display: none;
+            }
+        </style>
+    </head>
+    <body>
+        <canvas id="view" tabindex="0"></canvas>
+        <div id="ui"></div>
+        <div id="toasts" role="status" aria-live="polite"></div>
+        <div id="boot">
+            <h1>TIDEWALL</h1>
+            <div class="sub" id="boot-status">Station 9 · starting</div>
+            <div id="boot-lines"></div>
+        </div>
+        <div id="fatal" role="alert">
+            <div class="card">
+                <h2>Tidewall cannot start</h2>
+                <p id="fatal-text">The renderer could not be created.</p>
+                <p>
+                    This demo needs WebGPU, or WebGL 2 as a fallback. Try a current Chrome, Edge or Safari, update the
+                    graphics driver, or add <a href="?backend=webgl">?backend=webgl</a> to force the fallback.
+                </p>
+                <pre id="fatal-detail"></pre>
+            </div>
+        </div>
+        <script>
+            // Runs before the module: if main.js or one of its imports fails to load or to evaluate, say so on
+            // the fatal panel instead of leaving an empty page. Once main.js runs (it sets __mainStarted) it
+            // reports its own failures, and a stray error from one feature must not cover a demo that works.
+            ;(function () {
+                function fatal(text, detail) {
+                    document.getElementById('fatal').classList.add('on')
+                    if (text) document.getElementById('fatal-text').textContent = text
+                    var pre = document.getElementById('fatal-detail')
+                    if (detail) pre.textContent += (pre.textContent ? '\n' : '') + detail
+                    window.__fatal = { text: text, detail: pre.textContent }
+                }
+                window.__showFatal = fatal
+                if (/[?&]capture=1/.test(location.search)) document.documentElement.classList.add('capture')
+                // Capturing, so a script that fails to load (which does not bubble) is seen too.
+                window.addEventListener(
+                    'error',
+                    function (e) {
+                        if (window.__mainStarted) return
+                        var src = e.target && e.target.src
+                        fatal('The demo failed to start.', src ? 'Could not load ' + src : e.message || String(e))
+                    },
+                    true,
+                )
+                window.addEventListener('unhandledrejection', function (e) {
+                    var r = e.reason
+                    if (window.__mainStarted) return
+                    fatal('The demo failed to start.', (r && (r.stack || r.message)) || String(r))
+                })
+            })()
+        </script>
+        <script type="module" src="./src/main.js"></script>
+    </body>
+</html>
