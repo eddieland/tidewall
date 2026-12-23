@@ -53,7 +53,10 @@ let browser = null
 const failures = []
 
 /** One page on one phone. `check` collects failures instead of throwing, so one run shows all of them. */
-async function open(name, { phone = 'large', landscape = true, desk = false, query = '', init = null, boot = true } = {}) {
+async function open(
+    name,
+    { phone = 'large', landscape = true, desk = false, query = '', init = null, boot = true } = {},
+) {
     const { width, height, ratio, agent } = PHONES[phone]
     const context = await browser.newContext({
         // Landscape loses less to the bars.
@@ -86,7 +89,8 @@ async function open(name, { phone = 'large', landscape = true, desk = false, que
             console.log(`${ok ? '  ok  ' : ' FAIL '} ${name}: ${what}`)
             if (!ok) failures.push(`${name}: ${what}`)
         },
-        shot: (suffix) => page.screenshot({ path: path.join(ROOT, options.out, `${name}${suffix ?? ''}.png`) }),
+        shot: (suffix) =>
+            page.screenshot({ path: path.join(ROOT, options.out, `${name}${suffix ?? ''}.png`), timeout: 90_000 }),
         booted: () => page.waitForFunction(() => window.__booted || window.__fatal, null, { timeout: BOOT_TIMEOUT_MS }),
         frames: (n) =>
             page.evaluate(
@@ -270,7 +274,7 @@ const failureCases = [
 ]
 
 // ---------------------------------------------------------------------------------------------------------------
-// hands, layout: what thumbs and a controller do, and what is where. A scene without the hall, so that frames are quick.
+// hands, layout: what thumbs and a controller do, and what is where. A scene without the hall: its frames are quick.
 // ---------------------------------------------------------------------------------------------------------------
 
 const HANDS = 'only=shading,player,weapon,hud,profiler,diag,photomode,touch,xray&backend=webgl&scale=0.25'
@@ -351,7 +355,9 @@ const layoutProblems = (t) =>
             const disc = round.includes(node) && name !== 'pause'
             for (const [other, o, otherDisc] of seen) {
                 if (disc && otherDisc) {
-                    const gap = Math.hypot(b.x + b.width / 2 - o.x - o.width / 2, b.y + b.height / 2 - o.y - o.height / 2)
+                    const dx = b.x + b.width / 2 - o.x - o.width / 2
+                    const dy = b.y + b.height / 2 - o.y - o.height / 2
+                    const gap = Math.hypot(dx, dy)
                     if (gap < (b.width + o.width) / 2) out.push(`${name} touches ${other}`)
                 } else if (b.left < o.right && o.left < b.right && b.top < o.bottom && o.top < b.bottom) {
                     out.push(`${name} is over ${other}`)
@@ -359,7 +365,8 @@ const layoutProblems = (t) =>
             }
             seen.push([name, b, disc])
         }
-        if (document.documentElement.scrollWidth > W || document.documentElement.scrollHeight > H) out.push('the page scrolls')
+        const { scrollWidth, scrollHeight } = document.documentElement
+        if (scrollWidth > W || scrollHeight > H) out.push('the page scrolls')
         return out.join(', ')
     })
 
@@ -644,7 +651,8 @@ async function controller() {
     await pad('button', 7, 1)
     await t.frames(8)
     const later = await look(t)
-    t.check(later.move[1] > 0.9 && later.yaw < now.yaw - 0.05 && later.ammo < now.ammo, 'sticks walk and look, RT fires')
+    const looked = later.yaw < now.yaw - 0.05
+    t.check(later.move[1] > 0.9 && looked && later.ammo < now.ammo, 'sticks walk and look, RT fires')
     await pad('axes', 0.1, 0.1, 0, 0)
     await pad('button', 7, 0)
     await t.frames(3)
@@ -687,13 +695,16 @@ async function hall(phone, landscape, backend) {
     const about = await t.page.evaluate(() => {
         const { tier, renderer, backend: name, features } = window.__ctx
         const bad = features.list().filter((entry) => entry.state === 'failed' || entry.state === 'skipped')
-        return { tier: tier.name, backend: name, pixels: renderer.domElement.width * renderer.domElement.height, bad: bad.length }
+        const { width, height } = renderer.domElement
+        return { tier: tier.name, backend: name, pixels: width * height, bad: bad.length }
     })
     t.check(about.tier === 'phone' && about.backend.startsWith(backend), `phone tier on ${about.backend}`)
     t.check(about.pixels < 1.02e6 && about.bad === 0, `${(about.pixels / 1e6).toFixed(2)} MP, every feature runs`)
     await t.page.evaluate(() => document.querySelector('.tw-title').click())
     await t.frames(6)
     t.check(await t.page.evaluate(() => window.__ctx.api.touch.visible), 'the controls are up')
+    // A software adapter is never idle, and the picture would wait for it: hold the last frame.
+    await t.page.evaluate(() => window.__ctx.renderer.setAnimationLoop(null))
     await t.shot()
     t.check(!(await fatalShown(t.page)) && t.problems.length === 0, `no errors ${t.problems.join('; ')}`)
     await t.close()
