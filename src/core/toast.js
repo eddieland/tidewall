@@ -96,6 +96,14 @@ export function bootStep(text, done, total) {
     slowTimer = setTimeout(() => (slow.hidden = false), SLOW_STEP_MS)
 }
 
+/** Progress inside a step that can be counted: the bar and the text move, the step stays the same. */
+export function bootProgress(text, fraction) {
+    const step = document.getElementById('boot-step')
+    const bar = document.querySelector('#boot-bar i')
+    if (step) step.textContent = text
+    if (bar) bar.style.width = `${Math.round(fraction * 100)}%`
+}
+
 /** Resolves once the browser has had a chance to paint. The timeout is for hidden tabs, which get no frames. */
 export function nextPaint() {
     return new Promise((resolve) => {

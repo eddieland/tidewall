@@ -920,10 +920,13 @@ export const feature = {
         s.cooldown = Math.max(0, remaining)
         // ?nolock=1 (headless runs, an embedded frame) plays without pointer lock: the player looks by dragging,
         // so the trigger must not wait for a lock that never comes. Not before the title card is dismissed.
-        const live = s.enabled && !ctx.capture && !photo && (input.locked || (s.noLock && entered))
+        // The same goes for thumbs and controllers, which have nothing to lock.
+        const free = s.noLock || input.mode !== 'keys'
+        const live = s.enabled && !ctx.capture && !photo && hud?.paused !== true && (input.locked || (free && entered))
         if (live) {
             if (input.pressed('KeyR')) startReload(ctx, s)
-            if (input.button(0) && s.cooldown <= 0 && s.reloadT < 0) {
+            // buttonPressed too: a tap shorter than a frame is still a shot.
+            if ((input.button(0) || input.buttonPressed(0)) && s.cooldown <= 0 && s.reloadT < 0) {
                 if (s.ammo > 0) fire(ctx, s)
                 else {
                     // Empty: one dry click, then the reload starts by itself (reloadT gates this branch).

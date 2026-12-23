@@ -2,8 +2,13 @@
 <html lang="en">
     <head>
         <meta charset="utf-8" />
-        <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+        <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
         <meta name="color-scheme" content="dark" />
+        <meta name="theme-color" content="#071018" />
+        <!-- From an iPhone's home screen it runs without the browser's bars. -->
+        <meta name="apple-mobile-web-app-capable" content="yes" />
+        <meta name="mobile-web-app-capable" content="yes" />
+        <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
         <title>TIDEWALL</title>
         <meta
             name="claude:search"
@@ -26,6 +31,14 @@
                 width: 100%;
                 height: 100%;
                 overflow: hidden;
+                /* A game, not a document: nothing scrolls, zooms, selects or bounces. Panels that scroll say so. */
+                overscroll-behavior: none;
+                touch-action: none;
+                user-select: none;
+                -webkit-user-select: none;
+                -webkit-touch-callout: none;
+                -webkit-tap-highlight-color: transparent;
+                -webkit-text-size-adjust: 100%;
                 color: var(--ink);
                 /* Never plain black: if nothing can draw, this storm-night gradient is what is left. */
                 background:
@@ -102,18 +115,6 @@
             #boot-slow {
                 color: var(--sodium);
             }
-            /* No touch controls exist: say so where a finger is the only pointer. */
-            #boot .touch-note {
-                display: none;
-                padding: 8px 12px;
-                border-left: 3px solid var(--sodium);
-                background: var(--panel);
-            }
-            @media (hover: none) and (pointer: coarse) {
-                #boot .touch-note {
-                    display: block;
-                }
-            }
             #boot-lines {
                 font-size: 11px;
                 width: min(520px, 86vw);
@@ -155,13 +156,29 @@
             /* Toast stack. */
             #toasts {
                 position: fixed;
-                left: 14px;
-                bottom: 14px;
+                left: max(14px, env(safe-area-inset-left));
+                bottom: max(14px, env(safe-area-inset-bottom));
                 display: flex;
                 flex-direction: column-reverse;
                 gap: 6px;
                 max-width: min(560px, 80vw);
                 pointer-events: none;
+            }
+            /* The left thumb is down there: messages go under the objective instead. */
+            html.touch-ui #toasts {
+                top: calc(max(8px, env(safe-area-inset-top)) + 58px);
+                bottom: auto;
+                max-width: min(340px, 52vw);
+                font-size: 11px;
+            }
+            html.touch-ui.paused #toasts {
+                visibility: hidden;
+            }
+            @media (orientation: portrait) {
+                html.touch-ui #toasts {
+                    top: calc(max(8px, env(safe-area-inset-top)) + 116px);
+                    max-width: 72vw;
+                }
             }
             .toast {
                 padding: 7px 11px;
@@ -203,6 +220,7 @@
                 width: min(680px, 92vw);
                 max-height: 94%;
                 overflow: auto;
+                touch-action: pan-y;
                 padding: clamp(14px, 4vh, 26px) clamp(16px, 4vw, 30px);
                 background: var(--panel);
                 border: 1px solid rgba(255, 90, 77, 0.45);
@@ -279,7 +297,6 @@
                     <button type="button" data-do="copy">Copy report</button>
                 </div>
             </div>
-            <p class="touch-note">Tidewall needs a computer with a keyboard and mouse. It has no touch controls.</p>
             <div id="boot-lines"></div>
         </div>
         <div id="fatal" role="alert">
@@ -371,6 +388,10 @@
                     }
                     if (query.toString() === location.search.slice(1)) location.reload()
                     else location.search = query.toString()
+                })
+                // Safari ignores the viewport's word on zooming: a pinch is an event of its own there.
+                document.addEventListener('gesturestart', function (e) {
+                    e.preventDefault()
                 })
                 if (/[?&]capture=1/.test(location.search)) document.documentElement.classList.add('capture')
                 // Capturing, so a script that fails to load (which does not bubble) is seen too.

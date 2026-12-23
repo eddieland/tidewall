@@ -52,10 +52,37 @@ In play (the same list as the in-game card, H or Tab):
 | X             | X-ray panel                                              |
 | `` ` `` or F3 | Profiler overlay                                         |
 | Esc           | Pause panel: quality tier and the list of techniques     |
-| 1 2 3         | While paused or with the profiler open: reload on a tier |
+| 0 1 2 3       | While paused or with the profiler open: reload on a tier |
 | H / Tab       | Controls card (H toggles, Tab shows while held)          |
 
 L opens the station log, what changed lately, from the title card and the pause panel (`src/ui/stationlog.js`).
+
+On a phone or a tablet the controls are on the screen, and the hints and the card name those:
+
+| On the screen    | Action                                                                     |
+| ---------------- | -------------------------------------------------------------------------- |
+| Left thumb       | Walk: the stick is where the thumb lands. All the way out is sprint        |
+| Drag, right half | Look. Dragging from Fire or Jump looks too, so aiming does not end a burst |
+| Fire, Reload     | Hold to fire; reload                                                       |
+| Jump, Crouch     | Jump; crouch is a switch                                                   |
+| Light, Sprint    | Flashlight; sprint until the stick is let go                               |
+| Pause            | The panel: photo mode, tiers, controls, button size, opacity, look speed   |
+| Pause, held      | The report, with a button that copies it                                   |
+
+In photo mode the stick flies, a drag looks, a pinch zooms, Lens opens the panel, Save hands the picture to the
+phone's share sheet and the pause button leaves.
+
+With a controller connected (one that the browser maps to its standard layout) the on-screen controls go away, and they
+come back without it (a browser only shows a controller to the page after one of its buttons was pressed). It works on a
+computer as well:
+
+| Controller         | Action                                                  |
+| ------------------ | ------------------------------------------------------- |
+| Left, right stick  | Walk, look                                              |
+| RT                 | Fire                                                    |
+| LT, or left click  | Sprint                                                  |
+| A, B, X, Y         | Jump, crouch (held), reload, flashlight                 |
+| Menu, View         | Pause panel (d-pad and A work in it), photo mode        |
 
 Photo mode (P pauses the simulation and detaches the camera):
 
@@ -81,14 +108,16 @@ Boot and quality:
 
 | Parameter                        | Effect                                                             |
 | -------------------------------- | ------------------------------------------------------------------ |
-| `tier=ultra\|high\|low`          | Override tier detection                                            |
+| `tier=ultra\|high\|low\|phone`   | Override tier detection                                            |
+| `touch=1\|0`                     | On-screen controls on or off, whatever the device looks like       |
 | `backend=webgl`                  | Force the WebGL 2 backend                                          |
 | `hdr=0\|1`                       | Force the extended-range canvas off or on                          |
 | `peak=4`                         | HDR peak as a multiple of SDR white                                |
 | `scale=0.5`                      | Pin the render scale (also switches automatic scaling off)         |
 | `autoscale=0`                    | Switch automatic scaling off                                       |
 | `fps=N`                          | Frame budget for the scaler (default 60)                           |
-| `timestamps=0`                   | No GPU timestamp queries                                           |
+| `timestamps=0\|1`                | No GPU timestamp queries, or have them on the phone tier too       |
+| `prepare=0`, `prepare=<ms>`      | Compile no shaders ahead of the first frame, or for at most <ms>   |
 | `only=a,b` / `off=a,b`           | Load only these features, or all but these (ids below)             |
 | `aa=traa\|taau\|fxaa\|none`      | Override the tier's anti-aliasing                                  |
 | `planar=0..1`                    | Resolution of the planar water reflection (0 switches it off)      |
@@ -205,7 +234,10 @@ convolution reverb whose impulse response is generated for the hall. Rain, the p
 surface, the gun, impacts, thunder following each lightning strike, and a hum per living Lamplighter.
 
 **Quality tiers and automatic scaling** (`src/core/tiers.js`, `src/ui/profiler.js`). Detection reads the WebGPU
-adapter's strings and is conservative: ultra needs positive evidence of a fast discrete card. The scaler is a pure
+adapter's strings and is conservative: ultra needs positive evidence of a fast discrete card. A phone or a tablet, by
+user agent or because a finger is its main pointer, gets the phone tier on either backend: a 30 fps budget, a cap on
+canvas pixels, culling in JavaScript instead of a compute pass, no pass that reads the frame it draws, and a ladder whose
+steps take passes out of the post chain instead of zeroing them. The scaler is a pure
 function fed one measured frame at a time: it lowers the render scale quickly when over budget, raises it slowly when
 clear, then walks a fixed ladder of cuts (fog steps, halation, streaks), then drops a tier. It tells a display-limited
 frame from a GPU-limited one with timestamp queries where they exist. All the costs in the comments are reasoned, not
@@ -239,21 +271,21 @@ phone kills the page for memory, the next visit says where the last one stopped,
 
 From `src/core/tiers.js`. The targets are intentions: none of these machines has run the demo.
 
-|                             | ultra                 | high                  | low                        |
-| --------------------------- | --------------------- | --------------------- | -------------------------- |
-| Target                      | RTX 5090, OLED HDR    | M1 MacBook            | anything else, and WebGL 2 |
-| Render scale (min to max)   | 1.0 (0.6 to 1.0)      | 0.7 (0.5 to 1.0)      | 0.55 (0.4 to 0.85)         |
-| Max pixel ratio             | 2                     | 2                     | 1.5                        |
-| Particle budget             | 400,000               | 120,000               | 30,000                     |
-| Fog steps, fog buffer scale | 48, 1.0               | 24, 0.5               | 8, 0.5                     |
-| Water sim cells a side      | 512                   | 256                   | 128                        |
-| Shadow map                  | 4096                  | 2048                  | 1024                       |
-| Light grid voxel            | 0.75 m                | 1 m                   | 1.5 m                      |
-| Anti-aliasing               | TRAA / TAAU           | FXAA                  | FXAA                       |
-| Planar water reflection     | yes, half res         | yes, half res         | no (light grid lookup)     |
-| LOD distance bias           | 1.5                   | 1.0                   | 0.6 (no 59k pillar LOD)    |
-| HDR canvas                  | if the display has it | no                    | no                         |
-| `ssgi`, `ssr`, `gtao` flags | set, not built        | `gtao` set, not built | off                        |
+|                             | ultra                 | high                  | low                        | phone                      |
+| --------------------------- | --------------------- | --------------------- | -------------------------- | -------------------------- |
+| Target                      | RTX 5090, OLED HDR    | M1 MacBook            | anything else, and WebGL 2 | phones and tablets, 30 fps |
+| Render scale (min to max)   | 1.0 (0.6 to 1.0)      | 0.7 (0.5 to 1.0)      | 0.55 (0.4 to 0.85)         | 0.8 (0.45 to 0.8)          |
+| Max pixel ratio             | 2                     | 2                     | 1.5                        | 1.5, and 1 MP of canvas    |
+| Particle budget             | 400,000               | 120,000               | 30,000                     | 10,000                     |
+| Fog steps, fog buffer scale | 48, 1.0               | 24, 0.5               | 8, 0.5                     | 6, 0.4                     |
+| Water sim cells a side      | 512                   | 256                   | 128                        | 96                         |
+| Shadow map                  | 4096                  | 2048                  | 1024                       | 1024                       |
+| Light grid voxel            | 0.75 m                | 1 m                   | 1.5 m                      | 2 m                        |
+| Anti-aliasing               | TRAA / TAAU           | FXAA                  | FXAA                       | FXAA                       |
+| Planar water reflection     | yes, half res         | yes, half res         | no (light grid lookup)     | no (light grid lookup)     |
+| LOD distance bias           | 1.5                   | 1.0                   | 0.6 (no 59k pillar LOD)    | 0.45 (no 59k pillar LOD)   |
+| HDR canvas                  | if the display has it | no                    | no                         | no                         |
+| `ssgi`, `ssr`, `gtao` flags | set, not built        | `gtao` set, not built | off                        | off                        |
 
 ## How it was verified
 
@@ -272,8 +304,10 @@ and a renamed copy served from another folder both booted on software WebGPU wit
 errors, no GPU errors and exactly one request (the file itself).
 
 `tools/phone.mjs` (`npm run phone`) opens the page as a phone in headless Chromium, on both backends, and breaks it on
-purpose: no WebGPU, no graphics at all, a WebGPU that never answers, a lost device, an empty picture, a page left while
-it loads.
+purpose: no WebGPU, no graphics at all, a WebGPU that never answers, a lost device, an empty picture, a post chain that
+throws, a page left while it loads. `--group hands` plays with several fingers at once and with a made-up controller,
+`--group layout` checks that every button has its place on a small iPhone, a large one and an Android phone, both ways
+round, and `--group hall` takes pictures of the whole demo on all of them, on both backends.
 
 Two pieces of logic have headless tests that run in Node: the walking body (`src/dev/player-test.mjs`) and the automatic
 scaler against synthetic frame traces (`src/dev/profiler-scaler-test.mjs`). `src/audio/check.mjs` renders the
@@ -289,7 +323,8 @@ Not verified:
 - **HDR output has never been seen.** The extended-range canvas path and the display-peak curve are written from the
   specification and compile; nobody has looked at them on an HDR display.
 - **Pointer lock and real input are untested.** Headless captures pin the camera. Mouse look, the feel of the controller
-  and the gun, and the pause-on-lock-loss flow have not been tried by a person.
+  and the gun, and the pause-on-lock-loss flow have not been tried by a person. The same goes for thumbs on glass, for
+  Safari, and for a real controller.
 - **Audio has not been heard.** The sounds were measured offline, not listened to in the hall.
 - **The WebGL 2 fallback** has been captured on software GL only.
 - **GPU timestamp queries** work on SwiftShader; whether the scaler's use of them is right on a tile-based GPU is

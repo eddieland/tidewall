@@ -80,6 +80,9 @@ next phase starts.
   addons (`research/demos-threejs.md`). We use the cheap, controllable ones (light grid of our own, `ssr`, `ssgi`,
   `traa` by tier) and leave the meshlet pipeline as a follow-up: it replaces the whole draw path and cannot be measured
   here.
+- D14 On-screen controls and controllers press the same codes as the keyboard (`core/input.js`: `set`, `setStick`,
+  `addLook`), each source with its own hands, so no feature knows where an action comes from. `ctx.input.mode` ('keys',
+  'touch', 'gamepad') only decides what is on the screen, what the hints name and whether pointer lock matters.
 
 ## Contract
 
@@ -100,7 +103,7 @@ src/world/                 layout.js, shots.js, kit.js, build.js, colliders.js, 
 src/sim/                   water.js, particles.js, destruct.js, cloth.js
 src/game/                  player.js, weapon.js, enemies.js, director.js, setpiece.js
 src/audio/                 audio.js
-src/ui/                    hud.js, stationlog.js, profiler.js, photomode.js, xray.js
+src/ui/                    hud.js, stationlog.js, touch.js, diag.js, profiler.js, photomode.js, xray.js
 ```
 
 One owner per file per phase. Extend another owner's API by asking for it in your final report, not by editing their
@@ -141,7 +144,7 @@ A feature must tolerate any other feature being absent: read `ctx.api.x?.method(
 ctx.renderer, ctx.scene, ctx.camera     three objects; the camera is a PerspectiveCamera
 ctx.backend                             'webgpu' | 'webgl2'
 ctx.caps                                { compute, timestamp, hdr, float32Filterable }
-ctx.tier                                { name: 'ultra'|'high'|'low', level: 2|1|0, ...numbers } from core/tiers.js
+ctx.tier                                { name: 'ultra'|'high'|'low'|'phone', level: 2|1|0|0, ...numbers } from core/tiers.js
 ctx.params                              URLSearchParams
 ctx.time                                { t, dt, frame, scale, realDt } sim seconds; dt is 0 when photo mode pauses
 ctx.rng(seed)                           seeded generator: () => float in [0, 1)

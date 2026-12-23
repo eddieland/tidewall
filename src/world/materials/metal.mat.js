@@ -123,6 +123,7 @@ export function dataTile(ctx, name, size, bytes) {
 
 /** Build a tile from a per-texel function fn(u, v, out) writing four values in 0..1 into out. */
 export function makeTile(ctx, name, size, fn) {
+    size *= ctx.tier.textureScale ?? 1
     const bytes = new Uint8Array(size * size * 4)
     const out = [0, 0, 0, 0]
     for (let y = 0; y < size; y++) {
@@ -146,7 +147,7 @@ export function makeTile(ctx, name, size, fn) {
  * B: grime and water staining. A: height (paint film above bare steel, orange peel, rust scale).
  */
 function paintTile(ctx) {
-    const size = 512
+    const size = 512 * (ctx.tier.textureScale ?? 1)
     const chip = new Float32Array(size * size)
     const run = new Float32Array(size * size)
     const wearField = new Float32Array(size * size)

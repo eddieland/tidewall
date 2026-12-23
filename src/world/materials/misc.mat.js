@@ -652,7 +652,7 @@ export function signAtlas(ctx) {
     const cached = atlasCache.get(ctx)
     if (cached) return cached
 
-    const cellW = ctx.tier.level >= 1 ? 384 : 256
+    const cellW = ctx.tier.level >= 1 ? 384 : ctx.tier.textureScale ? 192 : 256
     const cellH = cellW / 2
     const wanted = { stencil: [], plate: [], lit: [] }
     const keyOf = (text, style) => `${style}|${text}`

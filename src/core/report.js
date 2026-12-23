@@ -15,7 +15,7 @@
 // Created before the renderer and before anything can fail. Uses the wall clock: it is about real time.
 
 const KEY = 'tidewall:run'
-const MAX_LINES = 40
+const MAX_LINES = 80
 const MAX_LINE_LENGTH = 600
 /** A page that died after running this long is one death, not a loop: the count starts again. */
 const STEADY_MS = 180_000
@@ -53,6 +53,7 @@ export function createReport() {
     /** @type {Map<string, { atMs: number, kind: string, text: string, count: number }>} */
     const lines = new Map()
     const stages = []
+    let dropped = 0
     /** Named blocks of facts, filled in as they become known: () => string | string[] */
     const facts = new Map()
 
@@ -71,7 +72,10 @@ export function createReport() {
             return
         }
         // Keep the first ones: the first error is usually the cause and the later ones its echo.
-        if (lines.size >= MAX_LINES) return
+        if (lines.size >= MAX_LINES) {
+            dropped++
+            return
+        }
         lines.set(key, { atMs: performance.now() - startMs, kind, text, count: 1 })
     }
 
@@ -86,9 +90,13 @@ export function createReport() {
         const print = console[type].bind(console)
         console[type] = (...args) => {
             print(...args)
-            const text = args.map((arg) => (arg instanceof Error ? describeError(arg) : String(arg))).join(' ')
-            // showFatal writes its own line.
-            if (!text.startsWith('[fatal]')) note(type, text)
+            try {
+                const text = args.map((arg) => (arg instanceof Error ? describeError(arg) : String(arg))).join(' ')
+                // showFatal writes its own line.
+                if (!text.startsWith('[fatal]')) note(type, text)
+            } catch {
+                // An object that has no text. The console showed it; it must not become an error of its own.
+            }
         }
     }
 
@@ -147,6 +155,7 @@ export function createReport() {
         for (const { atMs, kind, text: line, count } of lines.values()) {
             out.push(`${kind.padEnd(8)} ${seconds(atMs)} s${count > 1 ? ` x${count}` : ''}: ${line}`)
         }
+        if (dropped > 0) out.push(`...and ${dropped} more that did not fit`)
         return out.join('\n')
     }
 

@@ -48,6 +48,7 @@ const pause = () => new Promise((resolve) => setTimeout(resolve, 0))
 
 /** Voxel edge by tier: the bake is O(lamps x voxels in range), so this is the knob for boot time and memory. */
 export function gridVoxelM(tier) {
+    if (tier?.gridVoxelM) return tier.gridVoxelM
     if (tier?.level >= 2) return 0.75
     if (tier?.level === 1) return 1
     return 1.5

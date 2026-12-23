@@ -772,6 +772,7 @@ export const feature = {
             if (wantAnalytic) return analyticNode(depthNode)
             const fogTex = rtt(marchNode(depthNode), null, null, {
                 type: THREE.HalfFloatType,
+                depthBuffer: false,
                 resolutionScale: fogScale,
             })
             lastTarget = fogTex
