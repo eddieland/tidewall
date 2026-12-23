@@ -12,12 +12,16 @@ import * as THREE from 'three/webgpu'
 
 import { createContext, createHealth, loadLayout, readVec3 } from './core/context.js'
 import { createFeatures } from './core/features.js'
+import { createReport, describeError } from './core/report.js'
 import { detectTier } from './core/tiers.js'
 import { bootStatus, bootStep, createToaster, hideBoot, nextPaint, showFatal } from './core/toast.js'
 import { createRenderGuard, createRenderer, displayIsHdr, probeAdapter } from './render/renderer.js'
 
 const MAX_DT = 1 / 20
 const CAPTURE_DT = 1 / 30
+const BLANK_CHECK_FRAMES = [4, 90] // the first may still be compiling; reading back costs a stall, so only twice
+const BLANK_VARIANCE = 1e-9 // of luma in 0..1: grain and dither alone are above this
+const ALIVE_EVERY_FRAMES = 150
 const DEFAULT_SHOT = { name: 'default', pos: [0, 7, 80], look: [0, 6, 0], fov: 70, t: 0, note: 'skeleton default' }
 
 // From here on failures are ours to report (boot().catch below); index.html's last-resort handler stands down.
@@ -25,9 +29,10 @@ window.__mainStarted = true
 
 const params = new URLSearchParams(location.search)
 const capture = params.get('capture') === '1'
+const report = createReport()
 
 boot().catch((error) => {
-    showFatal(error?.fatalText ?? 'The demo failed to start.', error?.fatalDetail ?? error?.stack ?? String(error))
+    showFatal(error?.fatalText ?? 'The demo failed to start.', error?.fatalDetail ?? describeError(error))
     // Tell the capture tool now instead of letting it wait for its timeout.
     if (capture) {
         window.__stats = { fatal: error?.message ?? String(error), features: [] }
@@ -37,16 +42,31 @@ boot().catch((error) => {
 
 async function boot() {
     const health = createHealth()
-    const toast = createToaster({ health })
+    const toast = createToaster({ health, report })
 
     // The tier decides whether to ask for an HDR canvas, and that is a renderer constructor option: probe first.
     bootStatus('Station 9 · finding a GPU')
     bootStep('Looking for a graphics chip', 0, 1)
-    const adapter = await probeAdapter()
+    // Two visits in a row that died on their own: do not walk into the same wall a third time.
+    const deaths = report.previous?.deaths ?? 0
+    const avoidWebGPU = deaths >= 2 && !params.has('backend')
+    const adapter = params.get('backend') === 'webgl' || avoidWebGPU ? null : await probeAdapter()
+    report.facts('adapter', () => {
+        if (adapter) return describeAdapter(adapter)
+        if (avoidWebGPU) return 'WebGPU not tried: the last two visits died'
+        return params.get('backend') === 'webgl' ? 'WebGPU not tried (?backend=webgl)' : 'no WebGPU adapter'
+    })
     const wanted = detectTier({ backend: adapter ? 'webgpu' : 'webgl2', adapter, params })
     const hdr = params.get('hdr') === '1' || (params.get('hdr') !== '0' && wanted.hdr && displayIsHdr())
 
-    const made = await createRenderer({ canvas: document.getElementById('view'), params, hdr, health, toast })
+    const made = await createRenderer({
+        canvas: document.getElementById('view'),
+        params,
+        webgpu: adapter !== null,
+        hdr,
+        health,
+        toast,
+    })
     const { renderer, canvas, backend, caps } = made
     // Detect again with the backend that really came up: a WebGPU adapter that failed to give a device is 'low'.
     const tier = detectTier({ backend, adapter, params })
@@ -60,7 +80,16 @@ async function boot() {
 
     const ctx = createContext({ renderer, canvas, backend, caps, tier, params, health, toast, layout, capture, shot })
     const { scene, camera } = ctx
-    window.__ctx = ctx // for the console and for tools; nothing in the demo reads it
+    ctx.report = report
+    window.__ctx = ctx // for the console, for tools and for the buttons on the fatal panel
+    if (navigator.gpu && adapter && backend === 'webgl2') {
+        toast('WebGPU did not start here: running on WebGL 2, with plainer water and rain.', 'warn')
+    }
+    if (report.previous && !capture) {
+        const again = deaths > 1 ? ` (${deaths} times in a row)` : ''
+        const now = avoidWebGPU ? ' Trying WebGL 2 this time.' : ''
+        toast(`The last visit stopped by itself at "${report.previous.stage}"${again}.${now}`, 'warn')
+    }
 
     const scaleParam = Number.parseFloat(params.get('scale') ?? '')
     if (Number.isFinite(scaleParam)) ctx.renderScale = scaleParam
@@ -135,7 +164,7 @@ async function boot() {
         console.error('[render] the plain render threw', renderError)
         if (quarantine()) return
         renderer.setAnimationLoop(null)
-        showFatal('Rendering failed.', renderError?.stack ?? String(renderError))
+        showFatal('Rendering failed.', describeError(renderError))
         if (capture) finishCapture(null)
     }
 
@@ -200,9 +229,33 @@ async function boot() {
         if (rendered === 1) {
             window.__booted = true
             hideBoot()
+            report.stage('running')
         }
+        if (!capture && (rendered === BLANK_CHECK_FRAMES[0] || rendered === BLANK_CHECK_FRAMES[1])) checkBlank()
+        if (rendered % ALIVE_EVERY_FRAMES === 0) report.alive()
         // Same task as the render: the WebGPU canvas still holds this frame.
         if (capture && rendered === captureFrames) finishCapture(measureLuma(renderer.domElement))
+    }
+
+    let blankFrames = 0
+    /** A frame of exactly one color is a picture that never arrived (a driver that drops our shaders). Say so. */
+    function checkBlank() {
+        const luma = measureLuma(renderer.domElement)
+        if (!luma) return
+        const seen = `frame ${rendered}: mean luma ${luma.mean.toFixed(4)}, variance ${luma.variance.toExponential(1)}`
+        report.facts('picture', () => seen)
+        if (luma.variance > BLANK_VARIANCE || health.deviceLost) return
+        // One empty frame can be a pipeline that is still compiling, and without the world there is nothing to see.
+        if (++blankFrames < BLANK_CHECK_FRAMES.length || !ctx.api.world) return
+        showFatal(
+            'The demo is running, but the graphics chip shows an empty picture.',
+            `backend ${backend}, tier ${tier.name}, mean ${luma.mean.toFixed(4)}`,
+            {
+                title: 'Nothing to see',
+                advice: 'The other graphics mode often works where this one does not. Please copy the report too.',
+                dismiss: true,
+            },
+        )
     }
 
     function finishCapture(luma) {
@@ -221,10 +274,18 @@ async function boot() {
             console.error('[loop] frame threw', error)
             if (++loopFailures < 3) return
             renderer.setAnimationLoop(null)
-            showFatal('The frame loop failed.', error?.stack ?? String(error))
+            showFatal('The frame loop failed.', describeError(error))
             if (capture) finishCapture(null)
         }
     })
+}
+
+function describeAdapter(a) {
+    const name = [a.vendor, a.architecture, a.device, a.description].filter(Boolean).join(' ') || 'unnamed'
+    return [
+        `${name}${a.fallback ? ' (software)' : ''}, textures to ${a.maxTexture}, buffers to ${a.maxBufferMB} MB`,
+        `features: ${a.features || 'none'}`,
+    ]
 }
 
 /** If no feature brought a light (shading off or failed), add one so lit materials are not black. */

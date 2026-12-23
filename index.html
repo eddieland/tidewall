@@ -186,6 +186,7 @@
             #fatal {
                 position: fixed;
                 inset: 0;
+                z-index: 50; /* above every panel of the demo, the report's included */
                 display: none;
                 align-items: center;
                 justify-content: center;
@@ -198,8 +199,11 @@
                 display: flex;
             }
             #fatal .card {
-                width: min(620px, 88vw);
-                padding: 26px 30px;
+                box-sizing: border-box;
+                width: min(680px, 92vw);
+                max-height: 94%;
+                overflow: auto;
+                padding: clamp(14px, 4vh, 26px) clamp(16px, 4vw, 30px);
                 background: var(--panel);
                 border: 1px solid rgba(255, 90, 77, 0.45);
                 box-shadow: 0 30px 80px rgba(0, 0, 0, 0.55);
@@ -222,11 +226,28 @@
                 overflow: auto;
                 white-space: pre-wrap;
                 overflow-wrap: anywhere;
+                user-select: text;
+                -webkit-user-select: text;
                 color: var(--dim);
                 background: rgba(0, 0, 0, 0.35);
             }
-            #fatal a {
+            #fatal-actions {
+                display: flex;
+                flex-wrap: wrap;
+                gap: 8px;
+                margin-top: 14px;
+            }
+            #fatal-actions button,
+            #boot-help button {
+                min-height: 44px;
+                padding: 0 16px;
+                font: inherit;
                 color: var(--cyan);
+                background: rgba(95, 225, 255, 0.07);
+                border: 1px solid rgba(95, 225, 255, 0.45);
+                border-radius: 0;
+                cursor: pointer;
+                touch-action: manipulation;
             }
 
             /* Capture mode: the frame is judged, so boot and toasts stay out of it (they are reported as data). */
@@ -248,22 +269,32 @@
                 downloaded. A slower graphics chip needs longer.
             </p>
             <div id="boot-bar"><i></i></div>
-            <p id="boot-step" role="status">Starting</p>
-            <p id="boot-slow" hidden>
-                This step is taking longer than usual. If nothing changes for a minute, reload the page, or try a
-                computer with a current Chrome or Edge.
-            </p>
+            <p id="boot-step" role="status">Downloading the demo</p>
+            <div id="boot-slow" hidden>
+                <p>This step is taking longer than usual. If nothing changes for a minute, try one of these.</p>
+                <div id="boot-help">
+                    <button type="button" data-do="reload">Try again</button>
+                    <button type="button" data-do="other">Try the other graphics mode</button>
+                    <button type="button" data-do="copy">Copy report</button>
+                </div>
+            </div>
             <p class="touch-note">Tidewall needs a computer with a keyboard and mouse. It has no touch controls.</p>
             <div id="boot-lines"></div>
         </div>
         <div id="fatal" role="alert">
             <div class="card">
-                <h2>Tidewall cannot start</h2>
+                <h2 id="fatal-title">Tidewall cannot start</h2>
                 <p id="fatal-text">The renderer could not be created.</p>
-                <p>
-                    This demo needs WebGPU, or WebGL 2 as a fallback. Try a current Chrome, Edge or Safari, update the
-                    graphics driver, or add <a href="?backend=webgl">?backend=webgl</a> to force the fallback.
+                <p id="fatal-advice">
+                    This demo needs WebGPU, or WebGL 2 as a fallback. Use a current Safari, Chrome or Edge, or switch
+                    between the two graphics modes with the button below.
                 </p>
+                <div id="fatal-actions">
+                    <button type="button" data-do="reload">Try again</button>
+                    <button type="button" data-do="other">Try the other graphics mode</button>
+                    <button type="button" data-do="copy">Copy report</button>
+                    <button type="button" data-do="dismiss" hidden>Carry on anyway</button>
+                </div>
                 <pre id="fatal-detail"></pre>
             </div>
         </div>
@@ -272,14 +303,74 @@
             // the fatal panel instead of leaving an empty page. Once main.js runs (it sets __mainStarted) it
             // reports its own failures, and a stray error from one feature must not cover a demo that works.
             ;(function () {
-                function fatal(text, detail) {
-                    document.getElementById('fatal').classList.add('on')
-                    if (text) document.getElementById('fatal-text').textContent = text
-                    var pre = document.getElementById('fatal-detail')
+                var $ = function (id) {
+                    return document.getElementById(id)
+                }
+                var usual = { title: $('fatal-title').textContent, advice: $('fatal-advice').textContent }
+                // options: title, advice (replaces the paragraph), dismiss (true: offer to carry on without a fix)
+                function fatal(text, detail, options) {
+                    options = options || {}
+                    $('fatal').classList.add('on')
+                    $('fatal-title').textContent = options.title || usual.title
+                    $('fatal-advice').textContent = options.advice || usual.advice
+                    if (text) $('fatal-text').textContent = text
+                    document.querySelector('[data-do=dismiss]').hidden = options.dismiss !== true
+                    var pre = $('fatal-detail')
                     if (detail) pre.textContent += (pre.textContent ? '\n' : '') + detail
                     window.__fatal = { text: text, detail: pre.textContent }
                 }
                 window.__showFatal = fatal
+
+                function reportText() {
+                    var own = window.__fatal ? window.__fatal.text + '\n' + window.__fatal.detail + '\n\n' : ''
+                    try {
+                        if (window.__report) return own + window.__report.text()
+                    } catch (e) {
+                        own += 'The report itself failed: ' + e + '\n'
+                    }
+                    return own + navigator.userAgent + '\n' + location.pathname + location.search
+                }
+                // Shown as text as well: if the clipboard is refused, a long press can still select it.
+                function copy(button) {
+                    var text = reportText()
+                    var said = function (ok) {
+                        button.textContent = ok ? 'Copied' : 'Select the text below'
+                        if (ok) return
+                        // From the loading screen there is no panel yet, and nothing is wrong enough for one to stay.
+                        if (!window.__fatal) {
+                            $('fatal-title').textContent = 'Report'
+                            $('fatal-text').textContent = 'The browser does not let the page copy. Select this text:'
+                            $('fatal-advice').textContent = ''
+                            document.querySelector('[data-do=dismiss]').hidden = false
+                            $('fatal').classList.add('on')
+                        }
+                        $('fatal-detail').textContent = text
+                    }
+                    if (!navigator.clipboard) return said(false)
+                    navigator.clipboard.writeText(text).then(
+                        function () {
+                            said(true)
+                        },
+                        function () {
+                            said(false)
+                        },
+                    )
+                }
+                document.addEventListener('click', function (e) {
+                    var button = e.target.closest && e.target.closest('[data-do]')
+                    if (!button) return
+                    var act = button.dataset.do
+                    if (act === 'copy') return copy(button)
+                    if (act === 'dismiss') return $('fatal').classList.remove('on')
+                    var query = new URLSearchParams(location.search)
+                    if (act === 'other') {
+                        // What is running now, if it got that far; otherwise what the address asked for.
+                        var gl = window.__ctx ? window.__ctx.backend === 'webgl2' : query.get('backend') === 'webgl'
+                        query.set('backend', gl ? 'webgpu' : 'webgl')
+                    }
+                    if (query.toString() === location.search.slice(1)) location.reload()
+                    else location.search = query.toString()
+                })
                 if (/[?&]capture=1/.test(location.search)) document.documentElement.classList.add('capture')
                 // Capturing, so a script that fails to load (which does not bubble) is seen too.
                 window.addEventListener(
