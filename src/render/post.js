@@ -36,6 +36,7 @@ import {
     float,
     floor,
     Fn,
+    length,
     fract,
     log2,
     luminance,
@@ -86,6 +87,7 @@ const PARTS = [
 const ADAPT_FAST_S = 0.35 // dark to bright
 const ADAPT_SLOW_S = 1.6 // bright to dark
 const ADAPT_SNAP_FRAMES = 3 // a cut (boot, capture) starts adapted
+const ADAPT_FLASH_SEED = 2 // the +1 EV clamp: where the dark hall sits before a flash
 
 const LUMA = vec3(0.2126, 0.7152, 0.0722)
 const lum = (color) => dot(color, LUMA)
@@ -147,9 +149,9 @@ export const feature = {
             halation: uniform(tier.level >= 1 ? 0.12 : 0),
             streak: uniform(0.05),
             streakWidth: uniform(0.09), // reach to one side, fraction of the frame width
-            aberration: uniform(0.0015), // shift at the corner, fraction of the frame width
+            aberration: uniform(0.0008), // shift at the corner, fraction of the frame width
             vignette: uniform(0.6), // EV lost at the corners
-            grain: uniform(hdr ? 0.025 : 0.035), // sigma in display space
+            grain: uniform(hdr ? 0.025 : 0.028), // sigma in display space
             grainSize: uniform(1.5), // cell in pixels at 1080p
             sharpen: uniform(0.6),
             saturation: uniform(1.1),
@@ -174,6 +176,7 @@ export const feature = {
             adaptFast: uniform(1),
             adaptSlow: uniform(1),
             adaptValid: uniform(0),
+            adaptSeed: uniform(1), // what a cut starts from: 1, or the dark-adapted clamp inside a flash
             split: ctx.u.xraySplit,
         }
 
@@ -186,6 +189,8 @@ export const feature = {
             appliedScale: -1,
             frames: 0,
             skipped: [],
+            adapted: 1, // last adaptation multiplier read back (diagnostic)
+            reading: false,
         }
         // ?pp=bloom:0.1,grain:0 sets scalar parameters and ?postoff=streak,grain switches parts off: for captures.
         for (const pair of (ctx.params.get('pp') ?? '').split(',')) {
@@ -209,7 +214,7 @@ export const feature = {
         // ---- auto exposure: two 1 x 1 targets, ping-ponged by hand -----------------------------------------
         const adaptTargets = [0, 1].map((i) => {
             const target = new THREE.RenderTarget(1, 1, { type: THREE.HalfFloatType, depthBuffer: false })
-            target.texture.name = `post-adapt-${i}`
+            target.texture.name = `postAdapt${i}`
             return target
         })
         const adaptRead = texture(adaptTargets[0].texture) // what the frame's shaders read
@@ -263,7 +268,7 @@ export const feature = {
 
             // ---- scene pass ----
             const scenePass = pass(scene, camera)
-            scenePass.name = 'post-scene'
+            scenePass.name = 'postScene'
             const targets = { output }
             if (state.needNormals && !state.safe) targets.normal = packNormalToRGB(normalView)
             if (g.temporal) targets.velocity = velocity
@@ -303,7 +308,8 @@ export const feature = {
                     if (g.fog) {
                         const composite = Fn(() => vec4(withFog(lit.sample(uv()).rgb, g.fog), 1))()
                         beauty = keep(rtt(composite, null, null, { resolutionScale: ctx.renderScale }))
-                        beauty.name = 'post-beauty'
+                        // Node names become WGSL identifiers (name_sampler) in a temporal pass: no hyphens.
+                        beauty.name = 'postBeauty'
                         g.beautyRtt = beauty
                     }
                     const make = aa === 'taau' ? taau : traa
@@ -362,7 +368,7 @@ export const feature = {
                                   ),
                               )()
                     const level = keep(rtt(node, null, null, { resolutionScale: scaleOf(i) }))
-                    level.name = `post-bloom-down-${i}`
+                    level.name = `postBloomDown${i}`
                     down.push(level)
                 }
                 let up = down[levels - 1]
@@ -379,7 +385,7 @@ export const feature = {
                         return vec4(mix(sharp.sample(u).rgb, tent, P.bloomRadius), 1)
                     })()
                     up = keep(rtt(node, null, null, { resolutionScale: scaleOf(i) }))
-                    up.name = `post-bloom-up-${i}`
+                    up.name = `postBloomUp${i}`
                 }
                 g.down = down
                 g.bloom = up
@@ -409,7 +415,7 @@ export const feature = {
                         const wanted = exp2(clamp(log2(P.key.div(average)), -1, 1))
                         const previous = adaptPrev.sample(vec2(0.5, 0.5)).r
                         const rate = select(wanted.lessThan(previous), U.adaptFast, U.adaptSlow)
-                        return vec4(vec3(mix(float(1), mix(previous, wanted, rate), U.adaptValid)), 1)
+                        return vec4(vec3(mix(U.adaptSeed, mix(previous, wanted, rate), U.adaptValid)), 1)
                     })()
                     meterQuad.material.needsUpdate = true
                     meterReady = true
@@ -460,7 +466,7 @@ export const feature = {
                         const sample = i === 0 ? bright : (coord) => previous.sample(coord).rgb
                         const node = blur(sample, P.streakWidth.mul(steps[i]), i === 0 ? 0 : 0.3)
                         streak = keep(rtt(node, null, null, { resolutionScale: scale }))
-                        streak.name = `post-streak-${i}`
+                        streak.name = `postStreak${i}`
                     }
                     g.streak = streak
                 })
@@ -494,7 +500,14 @@ export const feature = {
                 const tinted = saturated.mul(mix(P.shadowTint, P.highlightTint, smoothstep(0.02, 0.7, l)))
                 return mix(color, max(tinted, 0), on.grade)
             }
-            g.toDisplay = (linear) => sRGBTransferOETF(filmicCurve(linear, P.peak, P.contrast, P.toe))
+            // A per-channel curve clips red first and lets green climb, so a sodium core lands on lemon yellow.
+            // Above 0.8x white the color eases toward its own luminance, as film does; below it nothing changes.
+            const rollToWhite = (linear) => {
+                const x = max(linear, 0)
+                const l = lum(x)
+                return mix(x, vec3(l), smoothstep(0.8, 4.0, l).mul(0.7))
+            }
+            g.toDisplay = (linear) => sRGBTransferOETF(filmicCurve(rollToWhite(linear), P.peak, P.contrast, P.toe))
 
             g.sampleLit = sampleLit
             g.baseTexel = baseTexel
@@ -516,7 +529,10 @@ export const feature = {
                 const r2 = dot(radial, radial) // 0 at the center, 1 at the corner
 
                 // Lens: red and blue slide apart along the radius; green stays, so the image does not move.
-                const shift = fromCenter.mul(r2).mul(P.aberration.mul(on.aberration)).mul(1.414)
+                // Capped at 0.75 output pixels: past that a 1 px silhouette splits into a pure red line.
+                const wide = fromCenter.mul(r2).mul(P.aberration.mul(on.aberration)).mul(1.414)
+                const widePx = max(length(wide.div(U.invCanvas)), 1e-5)
+                const shift = wide.mul(min(float(1), float(0.75).div(widePx)))
                 const center = g.sampleLit(u).toVar()
                 const color = vec3(g.sampleLit(u.add(shift)).r, center.g, g.sampleLit(u.sub(shift)).b).toVar()
 
@@ -580,7 +596,7 @@ export const feature = {
             if (g.aa === 'fxaa') {
                 const smoothed = stage('fxaa', () => {
                     const buffer = keep(rtt(display))
-                    buffer.name = 'post-display'
+                    buffer.name = 'postDisplay'
                     return keep(fxaa(buffer))
                 })
                 if (smoothed) shown = smoothed
@@ -596,9 +612,9 @@ export const feature = {
                 // Two hashes summed are triangular (sd 0.41); scaled to the sigma asked for. Mostly luma, some chroma.
                 const mono = n1.add(n2).sub(1)
                 const chroma = vec3(n3, n4, n1).sub(0.5).mul(1.4)
-                const noise = mix(vec3(mono), chroma, 0.2).mul(2.45)
+                const noise = mix(vec3(mono), chroma, 0.08).mul(2.45)
                 // Strongest around 15 to 25 percent, fading into the highlights, and zero at black so OLED black stays.
-                const body = mix(float(0.4), float(1), smoothstep(0.02, 0.2, l))
+                const body = mix(float(0.2), float(1), smoothstep(0.02, 0.2, l))
                 const weight = smoothstep(0.0, 0.02, l)
                     .mul(body)
                     .mul(mix(float(1), float(0.35), smoothstep(0.3, 0.9, l)))
@@ -688,7 +704,7 @@ export const feature = {
             U.sharpenAmount.value = P.sharpen.value * on.sharpen.value * (graph.temporal ? 0.35 : upscale)
             U.grainCell.value = Math.max(1, (P.grainSize.value * height) / 1080)
             // Below 1080p a grain cell cannot shrink under a pixel, so it reads coarser: ease the amplitude instead.
-            U.grainAmount.value = P.grain.value * on.grain.value * Math.min(1, Math.max(0.6, height / 1080))
+            U.grainAmount.value = P.grain.value * on.grain.value * Math.min(1, Math.max(0.35, height / 1080))
             // Grain changes 24 times a second, like the film it imitates.
             U.grainSeed.value = (Math.floor(ctx.time.t * 24) % 1024) * 0.618
 
@@ -697,7 +713,34 @@ export const feature = {
             const frozen = ctx.u.lightning.value > 0.05
             U.adaptFast.value = frozen ? 0 : snap ? 1 : 1 - Math.exp(-dt / ADAPT_FAST_S)
             U.adaptSlow.value = frozen ? 0 : snap ? 1 : 1 - Math.exp(-dt / ADAPT_SLOW_S)
-            U.adaptValid.value = state.frames > 0 ? 1 : 0
+            U.adaptValid.value = state.frames > 0 && !(snap && frozen) ? 1 : 0
+            // A cut that lands inside a flash has nothing to meter and a frozen rate: start it where a
+            // dark-adapted eye was before the flash (the hall sits on the +1 EV clamp), not at 1.0x.
+            U.adaptSeed.value = frozen ? ADAPT_FLASH_SEED : 1
+        }
+
+        /** Read the adapted exposure back now and then (WebGPU only), so a capture can confirm its level. */
+        function logAdapted() {
+            if (!meterReady || state.reading || renderer.backend?.isWebGPUBackend !== true) return
+            if (state.frames !== 2 && state.frames % 600 !== 0) return
+            const first = state.frames === 2
+            state.reading = true
+            renderer
+                .readRenderTargetPixelsAsync(adaptTargets[adaptIndex], 0, 0, 1, 1)
+                .then((pixels) => {
+                    const raw = pixels[0]
+                    const value = pixels instanceof Uint16Array ? THREE.DataUtils.fromHalfFloat(raw) : raw
+                    const adapt = value > 0.25 ? value : 1
+                    state.adapted = 1 + (adapt - 1) * P.autoExposure.value * on.autoExposure.value
+                    const shot = ctx.params.get('shot') ?? '-'
+                    if (first) console.info(`[post] adapted exposure ${state.adapted.toFixed(3)}x (shot ${shot})`)
+                })
+                .catch(() => {
+                    // A backend that cannot read a half-float target back: the number is only a diagnostic.
+                })
+                .finally(() => {
+                    state.reading = false
+                })
         }
 
         function meter() {
@@ -713,8 +756,11 @@ export const feature = {
 
         function renderFrame() {
             syncUniforms()
+            // The instancing owner's contract: cull against this frame's camera, after it moved and before the draw.
+            ctx.api.instancing?.cullNow?.()
             meter()
             pipeline.render()
+            logAdapted()
             state.frames++
         }
 
@@ -807,6 +853,7 @@ export const feature = {
                     skipped: state.skipped,
                     hdr,
                     peak: P.peak.value,
+                    adaptedExposure: state.adapted,
                 }
             },
             /** Show a debug view left of ctx.u.xraySplit (0 = all final, 1 = all debug). 'final' removes the split. */

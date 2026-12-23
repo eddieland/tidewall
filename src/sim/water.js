@@ -34,6 +34,7 @@ import {
     int,
     ivec2,
     length,
+    log2,
     max,
     min,
     mix,
@@ -46,6 +47,7 @@ import {
     reflect,
     reflector,
     saturate,
+    screenSize,
     screenUV,
     select,
     sin,
@@ -81,6 +83,9 @@ const MAX_IMPULSES = 8 // impulses applied per frame; the rest wait in the queue
 const QUEUE_SIZE = 48
 const GLINT_LAMPS = 8 // nearest lamps evaluated analytically per pixel
 const PREWARM_PAIRS = 100 // substep pairs run behind the loading screen so frame one is already raining
+const GLINT_BLOCKED = 0.1 // weight kept by a lamp whose mirror image is behind a pillar or baffle
+const GLINT_EASE_PER_S = 5 // how fast that weight follows the ray test
+const REFLECTION_MAX = 4 // reflected radiance cap (x white): a lamp core must not alias into 1 px sparks
 const NO_REFLECT_LAYER = 1 // objects on this layer are skipped by the planar reflection (published in the API)
 
 /** Sim cell size per tier: finer cells near the camera on better hardware, the same wave speed on all. */
@@ -502,10 +507,28 @@ export const feature = {
             1.9,
             new THREE.Vector3(wind.z * 0.6 + wind.x * 0.5, 0, -wind.x * 0.6 + wind.z * 0.5).multiplyScalar(0.17 / 1.9),
         )
+        // Near field (inside about 6 m): the long ripple at full height reads as gel from wading height, so it is
+        // halved there and its energy goes into wind chop and capillaries, which mip away by themselves farther out.
+        const nearField = fall(2.5, 6, viewDist).toVar('waterNear')
+        const tapC = windTap(
+            0.61,
+            new THREE.Vector3(wind.x * 0.8 - wind.z * 0.3, 0, wind.z * 0.8 + wind.x * 0.3).multiplyScalar(0.21 / 0.61),
+        )
+        const tapD = windTap(
+            0.23,
+            new THREE.Vector3(-wind.z * 0.5 + wind.x * 0.2, 0, wind.x * 0.5 + wind.z * 0.2).multiplyScalar(0.12 / 0.23),
+        )
         const windSlope = tapA.xy
             .sub(0.5)
-            .mul(2 * 0.085)
+            .mul(mix(2 * 0.085, 0.085, nearField))
             .add(tapB.xy.sub(0.5).mul(2 * 0.1))
+            .add(
+                tapC.xy
+                    .sub(0.5)
+                    .mul(2 * 0.05)
+                    .add(tapD.xy.sub(0.5).mul(2 * 0.03))
+                    .mul(nearField),
+            )
         const breakup = tapA.z.mul(0.6).add(tapB.z.mul(0.4)) // free noise, 0..1, for foam
 
         // Procedural rain rings: one expanding ring per lattice cell, on two offset lattices.
@@ -547,7 +570,16 @@ export const feature = {
             const simUV = worldXZ.sub(uOrigin).div(windowM)
             const rimX = smoothstep(0, 0.05, simUV.x).mul(fall(0.95, 1, simUV.x))
             const rimZ = smoothstep(0, 0.05, simUV.y).mul(fall(0.95, 1, simUV.y))
-            simS = texture(simTex, simUV).mul(rimX.mul(rimZ))
+            const one = texture(simTex, simUV).toVar('waterSimTap')
+            // Near the camera a sim cell covers many pixels and the stored central-difference gradient shows as
+            // flat facets: four taps half a cell out are a 3x3 tent over the gradient. Farther out it is unchanged.
+            const h = 0.5 / N
+            const smoothGrad = texture(simTex, simUV.add(vec2(h, h)))
+                .zw.add(texture(simTex, simUV.add(vec2(h, -h))).zw)
+                .add(texture(simTex, simUV.add(vec2(-h, h))).zw)
+                .add(texture(simTex, simUV.add(vec2(-h, -h))).zw)
+                .mul(0.25)
+            simS = vec4(one.xy, mix(one.zw, smoothGrad, fall(4, 9, viewDist))).mul(rimX.mul(rimZ))
         }
         simS = simS.toVar('waterSim')
 
@@ -588,7 +620,7 @@ export const feature = {
         let reflection
         let refl = null
         if (planarScale > 0) {
-            refl = reflector({ resolutionScale: planarScale, generateMipmaps: false, bounces: false, depth: false })
+            refl = reflector({ resolutionScale: planarScale, generateMipmaps: true, bounces: false, depth: false })
             refl.target.name = 'water-reflector-target'
             refl.target.rotateX(-Math.PI / 2)
             refl.target.position.y = u.waterLevel.value
@@ -607,8 +639,19 @@ export const feature = {
             if (ctx.params?.get('waterdebug') !== 'reflect') {
                 refl.uvNode = clamp(refl.uvNode.add(dUV), vec2(0.002, 0.002), vec2(0.998, 0.998))
             }
+            // A displaced lookup is a minified one: neighboring pixels read texels this far apart, so the mip
+            // is chosen from the displacement (one level more at a grazing angle), or lamp cores turn into 1 px
+            // sparks and lines that shimmer.
+            const texels = length(dUV.mul(screenSize).mul(planarScale))
+            const grazing = saturate(V.y.mul(3)).oneMinus()
+            if (ctx.params?.get('waterdebug') !== 'reflect') {
+                refl.levelNode = clamp(log2(max(texels, 1)).add(grazing), 0, 4)
+            }
+            const raw = refl.rgb
+            const peak = max(max(raw.r, raw.g), max(raw.b, 1e-4))
+            const capped = raw.mul(min(float(REFLECTION_MAX).div(peak), 1)) // hue kept
             // The planar pass has no fog in it (volumetrics live in post), so far reflections are faded here.
-            reflection = refl.rgb.mul(exp(viewDist.mul(u.fogDensity).mul(-1.5))).add(ambient.mul(0.5))
+            reflection = capped.mul(exp(viewDist.mul(u.fogDensity).mul(-1.5))).add(ambient.mul(0.5))
         } else {
             // No planar pass: reflect what the light grid knows about the hall a few meters along the ray.
             let bounce = vec3(0, 0, 0)
@@ -794,8 +837,11 @@ export const feature = {
             lamps: (layout?.lamps ?? []).filter((lamp) => lamp?.pos && (lamp.pos[1] ?? 0) > -5),
             lampDist: new Float32Array(GLINT_LAMPS),
             lampPick: new Int32Array(GLINT_LAMPS),
+            blockers: buildBlockers(layout),
+            lampSeen: null, // per lamp: eased 1 = its mirror image is in the clear, GLINT_BLOCKED = hidden; -1 = unknown
             maskTimerS: 0,
         })
+        state.lampSeen = new Float32Array(state.lamps.length).fill(-1)
 
         const api = {
             /** Push the surface down at (x, z): radius in meters, strength 1 = a footstep, 4 = a grenade. */
@@ -846,7 +892,7 @@ export const feature = {
         state.aimX = forward.x
         state.aimZ = forward.z
         placeWindow(state, scratch.x, scratch.z)
-        pickLamps(state, scratch.x, scratch.z, forward.x, forward.z)
+        pickLamps(state, scratch.x, scratch.y, scratch.z, forward.x, forward.z, u.waterLevel.value, 0)
         if (kernels) {
             uShift.value.set(0, 0)
             for (let i = 0; i < PREWARM_PAIRS; i++) {
@@ -898,7 +944,7 @@ export const feature = {
         s.lastCamZ = camZ
         s.hasLastCam = true
 
-        pickLamps(s, camX, camZ, forward.x, forward.z)
+        pickLamps(s, camX, scratch.y, camZ, forward.x, forward.z, levelM, dt)
 
         // The set piece raises the level: obstacles and the rain footprint change with it.
         s.maskTimerS -= dt
@@ -980,7 +1026,7 @@ function placeWindow(s, camX, camZ) {
  * runs toward the player). Scored every frame with an allocation-free insertion sort; each lamp is weighted so
  * the last one picked has weight zero, which means the set can change without a pop.
  */
-function pickLamps(s, x, z, fx, fz) {
+function pickLamps(s, x, y, z, fx, fz, levelM, dt) {
     const n = s.lampDist.length
     const fl = Math.hypot(fx, fz) || 1
     s.lampDist.fill(Infinity)
@@ -1011,8 +1057,88 @@ function pickLamps(s, x, z, fx, fz) {
         }
         const c = lamp.color ?? [1, 0.6, 0.3]
         const keep = Number.isFinite(worst) ? Math.min(1, (worst - s.lampDist[k]) / (worst * 0.3 + 1e-3)) : 1
-        const power = (lamp.intensity ?? 1) * keep
+        // The glint of a lamp sits where the line from the eye's mirror image to the lamp crosses the water. If a
+        // pillar or baffle stands between that point and the lamp, the lamp does not shine on that water at all.
+        const li = s.lampPick[k]
+        const clear = glintBlocked(s.blockers, x, y, z, lamp.pos, levelM) ? GLINT_BLOCKED : 1
+        const was = s.lampSeen[li]
+        s.lampSeen[li] = was < 0 || !(dt > 0) ? clear : was + (clear - was) * Math.min(1, dt * GLINT_EASE_PER_S)
+        const power = (lamp.intensity ?? 1) * keep * s.lampSeen[li]
         s.lampPosVecs[k].set(lamp.pos[0], lamp.pos[1], lamp.pos[2], Math.max(lamp.range ?? 20, 1) * 6)
         s.lampColVecs[k].set(c[0] * power, c[1] * power, c[2] * power, 0)
     }
+}
+
+/** Pillar boxes first, then solid boxes, six floats each (min xyz, max xyz), for the glint occlusion rays. */
+function buildBlockers(layout) {
+    const boxes = []
+    const pillarFloats = (layout?.pillars?.length ?? 0) * 6
+    for (const p of layout?.pillars ?? []) {
+        // A hair inside the box: the lamp brackets sit 0.45 m off a face and must not be eaten by their own pillar.
+        const hx = (p.size?.[0] ?? 2.2) / 2 - 0.05
+        const hz = (p.size?.[2] ?? 7) / 2 - 0.05
+        const y0 = p.pos[1] ?? 0
+        boxes.push(p.pos[0] - hx, y0, p.pos[2] - hz, p.pos[0] + hx, y0 + (p.size?.[1] ?? 22), p.pos[2] + hz)
+    }
+    for (const s of layout?.solids ?? []) {
+        if (!s?.min || !s?.max || s.dynamic || s.kind === 'floor' || s.kind === 'ceiling') continue
+        boxes.push(s.min[0], s.min[1], s.min[2], s.max[0], s.max[1], s.max[2])
+    }
+    return { boxes: new Float32Array(boxes), pillarFloats }
+}
+
+/**
+ * Is the water-to-lamp leg of the mirror ray blocked? The ray runs from the eye's mirror image (y reflected about
+ * the water level) to the lamp; only the part above the water is tested, stopping short of the fixture. A box the
+ * lamp is mounted in or on (within 0.3 m) is not a blocker. Allocation-free slab test.
+ */
+function glintBlocked(blockers, ex, ey, ez, lamp, levelM) {
+    const { boxes, pillarFloats } = blockers
+    const my = 2 * levelM - ey
+    const lx = lamp[0]
+    const ly = lamp[1]
+    const lz = lamp[2]
+    if (ey <= levelM || ly <= levelM + 0.05) return false
+    const dx = lx - ex
+    const dy = ly - my
+    const dz = lz - ez
+    const len = Math.hypot(dx, dy, dz)
+    if (len < 1) return false
+    const tStart = (levelM - my) / dy + 0.02 / len // where the ray leaves the water
+    const tEnd = 1 - 0.7 / len
+    if (tEnd <= tStart) return false
+    for (let o = 0; o < boxes.length; o += 6) {
+        // Only a pillar may hide the lamp bracketed on it; a wall or frame the fixture sits on does not.
+        if (
+            o >= pillarFloats &&
+            lx > boxes[o] - 0.3 &&
+            lx < boxes[o + 3] + 0.3 &&
+            ly > boxes[o + 1] - 0.3 &&
+            ly < boxes[o + 4] + 0.3 &&
+            lz > boxes[o + 2] - 0.3 &&
+            lz < boxes[o + 5] + 0.3
+        ) {
+            continue
+        }
+        let t0 = tStart
+        let t1 = tEnd
+        let hit = true
+        for (let a = 0; a < 3 && hit; a++) {
+            const e = a === 0 ? ex : a === 1 ? my : ez
+            const d = a === 0 ? dx : a === 1 ? dy : dz
+            const lo = boxes[o + a]
+            const hi = boxes[o + 3 + a]
+            if (Math.abs(d) < 1e-6) {
+                hit = e >= lo && e <= hi
+            } else {
+                const ta = (lo - e) / d
+                const tb = (hi - e) / d
+                t0 = Math.max(t0, Math.min(ta, tb))
+                t1 = Math.min(t1, Math.max(ta, tb))
+                hit = t0 <= t1
+            }
+        }
+        if (hit) return true
+    }
+    return false
 }

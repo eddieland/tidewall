@@ -17,13 +17,14 @@ export const shots = [
     {
         name: 'hall-entry',
         zone: 'hall',
-        pos: [7, DECK + EYE, 82.4],
-        look: [7, 8.2, -84],
+        pos: [7, DECK + EYE, 79.3],
+        look: [7, 4.0, -84],
         fov: 58.7,
         t: 6,
         note:
-            'THE REVEAL. One-point perspective from the door down the hero aisle. Foreground: the dark landing ' +
-            'edge and its 1.1 m handrail (the scale cue). Slab pillars step lighter row by row into the mist on ' +
+            'THE REVEAL. One-point perspective from the landing edge down the hero aisle, verticals parallel. ' +
+            'Foreground: the 1.1 m handrail as a dark bar across the bottom tenth (the scale cue), black water ' +
+            'with lamp streaks in the lower third. Slab pillars step lighter row by row into the mist on ' +
             'both sides; three veils of rain and storm light fall through the ceiling at 40 m, 105 m and 145 m; ' +
             'sodium lamps alternate left and right, each with a streak in the black water; the Heart portal ' +
             'glows red at the vanishing point, 166 m away. Fails if scale does not read or the pillars merge.',
@@ -31,14 +32,14 @@ export const shots = [
     {
         name: 'hall-wade',
         zone: 'hall',
-        pos: [5.6, EYE, 53],
-        look: [7.6, 5.0, 36],
+        pos: [5.0, 0.95, 53],
+        look: [7.0, 1.7, 36],
         fov: 58.7,
         t: 6,
         note:
-            'Knee-deep between two pillars, looking into the first light shaft 7 m ahead. Rain streaks lit only ' +
-            'inside the shaft, splash rings on the water, rubble and leaves under the opening, the wet pillar ' +
-            'flanks catching cold rim light, a warm sodium pool beyond on the right.',
+            'Crouched knee-deep between two pillars, nearly level, looking into the first light shaft 7 m ahead. ' +
+            'Rain streaks lit only inside the shaft, water and splash rings in the lower third, rubble and ' +
+            'leaves under the opening. One order of reading: the shaft, the Heart, one sodium pool.',
     },
     {
         name: 'hall-shaft',
@@ -55,21 +56,22 @@ export const shots = [
     {
         name: 'hall-pillar-close',
         zone: 'hall',
-        pos: [10.3, EYE, 36.8],
-        look: [12.9, 2.9, 32.3],
+        pos: [8.3, 1.0, 38.0],
+        look: [12.4, 1.5, 31.6],
         fov: 32.3,
         t: 6,
         note:
-            'Material detail: the west face of pillar D6 under its sodium lamp (3.2 m up). Board-marked wet ' +
-            'concrete, water-level stains, drips, a painted stencil, the conduit, the tide line where the ' +
-            'pillar meets the water with its warm reflection streak. Must not read as plastic or as a flat texture.',
+            'Material detail from 8 m, nearly level: the west face of pillar D6 under its sodium lamp (3.2 m up, ' +
+            'upper-left third). Board-marked wet concrete, water-level stains, the conduit, the waterline and ' +
+            'tide band across the lower third, the warm reflection streak filling the bottom, one cool edge ' +
+            'from the entry shaft on the left. Must not read as plastic or as a flat texture.',
     },
     {
         name: 'hall-water-low',
         zone: 'hall',
-        pos: [7.2, 0.85, 14],
-        look: [6.9, 1.9, -21],
-        fov: 45.7,
+        pos: [7.0, 0.85, 14],
+        look: [7.0, 1.9, -21],
+        fov: 38,
         t: 6,
         note:
             'Camera 0.3 m above the water, looking through the 4 m gap in the wave baffles to the plinth island ' +
@@ -141,14 +143,15 @@ export const shots = [
     {
         name: 'hall-lightning',
         zone: 'hall',
-        pos: [-7, EYE, -2],
-        look: [1.5, 9.5, 60],
+        pos: [-5, 0.9, -6],
+        look: [-1, 28, 52],
         fov: 68,
         t: 30.0,
         note:
-            'A lightning frame (the sky flashes for t in [29.9, 30.3]). Looking back up the hall from mid floor: ' +
-            'every opening blazes blue-white at once, hard shafts through the fog, the coffered ceiling and all ' +
-            'the capitals revealed, pillars as black slabs against lit mist, the water a sheet of cold glints. ' +
+            'A lightning frame (the sky flashes for t in [29.9, 30.3]). Low in the water at mid floor, tilted 25 ' +
+            'degrees up the hall: a grate opening, the coffers and the capitals in the upper half, the nearest ' +
+            'pillar a full-height dark slab on the left third, pillars as black slabs against lit mist, the cold ' +
+            'reflection column in the lower fifth. ' +
             'The sodium lamps look small and orange for this one frame.',
     },
     {

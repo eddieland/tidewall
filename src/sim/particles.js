@@ -77,7 +77,16 @@ const RAIN_REF_COUNT = 336_000
 const RAIN_SPLASH_S = 0.28
 const RAIN_SPLASH_FRACTION = 0.4
 const RAIN_GLOW = 0.22 // streak radiance in the always-on storm glow
-const RAIN_FLASH = 26 // multiplies the glow at ctx.u.lightning = 1
+const RAIN_FLASH = 6 // multiplies the glow at ctx.u.lightning = 1; tuned for post's dark-adapted exposure
+// Ceiling on one streak's storm radiance, about twice the shaft's own in-scatter (volumetrics: stormGlow 1.8 and
+// flashGain 9 through some 6 m of 0.006 /m haze): above that a flash turns the rain into clipped popcorn.
+const RAIN_CAP = 0.6
+const RAIN_CAP_FLASH = 0.4 // added to the cap at ctx.u.lightning = 1
+const RAIN_EDGE_M = [0.12, 0.05] // soft edge of a rain column: base + per meter of fall, as the shaft's penumbra
+// Mirrors of the fog's ground layer (volumetrics.js params.groundDensity, groundHeightM): rain is drawn after the
+// fog composite, so it has to dim itself by the same transmittance.
+const FOG_GROUND_DENSITY = 0.035
+const FOG_GROUND_HEIGHT_M = 2.5
 const RAIN_LAMP = 2.2 // how strongly rain picks up the light grid (lamps, searchlights)
 const STORM_COLOR = [0.62, 0.72, 0.84]
 const FALLBACK_AMBIENT = [0.035, 0.045, 0.06] // used only when the light grid is not loaded
@@ -383,6 +392,7 @@ export const feature = {
         let rainSeeds = null
         let rainCenter
         let rainSplash
+        let rainBox
 
         if (compute) {
             rainPos = instancedArray(rainCount, 'vec4') // xyz, w = box id + splash phase (0 = falling)
@@ -471,6 +481,7 @@ export const feature = {
             const cellAttr = rainPos.toAttribute()
             rainCenter = cellAttr.xyz
             rainSplash = fract(cellAttr.w)
+            rainBox = int(floor(cellAttr.w))
         } else {
             // Stateless rain: each drop loops down its own line; no splashes, no floor map.
             rainSeeds = instancedArray(new Float32Array(rainCount * 4), 'vec4') // fx, fz, phase, box
@@ -489,6 +500,7 @@ export const feature = {
             const xz = select(hi.w.greaterThan(1.5), wrapped, moved)
             rainCenter = vec3(xz.x, hi.y.add(vel.y.mul(tau)), xz.y)
             rainSplash = float(0)
+            rainBox = b
         }
 
         const rainMaterial = fxMaterial('particles-rain')
@@ -504,9 +516,12 @@ export const feature = {
             const clampW = pixelClamp(float(rainWidthM * 0.5).mul(fat), dist)
             const side = normalize(cross(axis, viewDir).add(vec3(1e-5, 0, 0)))
             const corner = positionGeometry.xy
+            // No two drops alike: length +/-30% and radiance +/-40%, or the field reads as dashes on a card.
+            const lengthK = rnd(instanceIndex, 16).mul(0.6).add(0.7)
+            const radianceK = rnd(instanceIndex, 15).mul(0.8).add(0.6)
             const streak = rainCenter
                 .add(side.mul(corner.x).mul(clampW.used.mul(2)))
-                .sub(axis.mul(corner.y.add(0.5)).mul(speed.mul(RAIN_SHUTTER_S)))
+                .sub(axis.mul(corner.y.add(0.5)).mul(speed.mul(RAIN_SHUTTER_S).mul(lengthK)))
             const ringR = mix(0.03, 0.2, pow(rainSplash, 0.6)).mul(fat)
             const ring = rainCenter.add(vec3(corner.x, 0, corner.y).mul(ringR.mul(2)))
             rainMaterial.positionNode = select(isSplash, ring, streak)
@@ -516,11 +531,38 @@ export const feature = {
             const scatter = mix(0.55, 2.6, pow(toward, 3))
             // A few drops catch the light head on: glints over a dim veil read as depth, a uniform veil as a sheet.
             const glint = mix(0.5, 3.2, pow(rnd(instanceIndex, 14), 5))
-            const storm = stormColor.mul(uLightning.mul(RAIN_FLASH).add(1)).mul(RAIN_GLOW).mul(scatter).mul(glint)
-            const light = varying(storm.add(gridLight(rainCenter).mul(RAIN_LAMP)).mul(rainGain), 'vRainLight')
+            const stormPower = uLightning.mul(RAIN_FLASH).add(1).mul(RAIN_GLOW).mul(scatter).mul(glint).mul(rainGain)
+            const stormCap = uLightning.mul(RAIN_CAP_FLASH).add(RAIN_CAP)
+            const storm = stormColor.mul(min(stormPower, stormCap))
+            const lamps = gridLight(rainCenter).mul(RAIN_LAMP * rainGain)
+            const light = varying(storm.add(lamps).mul(radianceK), 'vRainLight')
             const near = smoothstep(0.35, 1.6, dist)
-            const far = exp(dist.mul(ctx.u.fogDensity).mul(-1.5))
-            const gain = varying(clampW.gain.mul(near).mul(far), 'vRainGain')
+            // Fog transmittance to the camera: the thin haze plus the ground layer, integrated over the height
+            // the sight line spans (the same closed form the fog uses), so far streaks sink into the murk.
+            const hCam = max(cameraPosition.y.sub(uWater), 0).div(FOG_GROUND_HEIGHT_M)
+            const hDrop = max(rainCenter.y.sub(uWater), 0).div(FOG_GROUND_HEIGHT_M)
+            const hLo = min(hCam, hDrop)
+            const hSpan = max(hCam, hDrop).sub(hLo)
+            const layerMean = select(
+                hSpan.lessThan(0.01),
+                exp(hLo.negate()),
+                exp(hLo.negate())
+                    .sub(exp(hLo.add(hSpan).negate()))
+                    .div(max(hSpan, 0.01)),
+            )
+            const sigma = ctx.u.fogDensity.mul(1.5).add(layerMean.mul(FOG_GROUND_DENSITY))
+            const far = exp(dist.mul(sigma).negate())
+            // The column's edge is a penumbra, not a box: follow the drop back up the storm direction to the
+            // opening it came through and fade by its distance inside, over a width that grows with the fall.
+            const boxI = min(max(rainBox, int(0)), int(MAX_BOXES - 1))
+            const eLo = boxMin.element(boxI)
+            const eHi = boxMax.element(boxI)
+            const fallM = max(eHi.y.sub(rainCenter.y), 0)
+            const top = rainCenter.xz.sub(uRainDir.xz.div(max(uRainDir.y.negate(), 0.05)).mul(fallM))
+            const inside = min(min(top.x.sub(eLo.x), eHi.x.sub(top.x)), min(top.y.sub(eLo.z), eHi.z.sub(top.y)))
+            const edgeM = fallM.mul(RAIN_EDGE_M[1]).add(RAIN_EDGE_M[0])
+            const edge = select(eHi.w.greaterThan(1.5), float(1), smoothstep(edgeM.negate(), edgeM, inside))
+            const gain = varying(clampW.gain.mul(near).mul(far).mul(edge), 'vRainGain')
             const splashV = varying(rainSplash, 'vRainSplash')
 
             const st = uv()
@@ -537,7 +579,7 @@ export const feature = {
                 .add(exp(d.mul(d).mul(-14)).mul(float(1).sub(splashV).pow(4)).mul(1.5))
             const intensity = select(
                 splashV.greaterThan(0.0005),
-                ringI.mul(varying(near.mul(far), 'vRainFar')),
+                ringI.mul(varying(near.mul(far).mul(edge), 'vRainFar')),
                 streakI.mul(gain),
             )
             rainMaterial.colorNode = light.mul(intensity)
@@ -1299,6 +1341,20 @@ export const feature = {
         for (const key of Object.keys(stats)) Object.defineProperty(readStats, key, { get: () => stats[key] })
         ctx.api.particles = { burst, stats: readStats, setRainBoxes }
 
+        // Mist, drips and the burst pools stay out of the water's planar pass (cost, and sprites that face the
+        // real camera are wrong in the mirror); rain stays in, for the cold column under a shaft. The layer is
+        // taken only once the main camera can see it, or a failed water feature would hide them all.
+        let mirrorPending = true
+        function leaveMirror(camera) {
+            const layer = ctx.api.water?.noReflectLayer
+            if (typeof layer !== 'number' || !camera.layers.isEnabled(layer)) return
+            mistMesh.layers.set(layer)
+            dripMesh.layers.set(layer)
+            fxPool?.mesh.layers.set(layer)
+            debrisPool?.mesh.layers.set(layer)
+            mirrorPending = false
+        }
+
         const impulseRng = ctx.rng(0x1a9f)
         const size = new THREE.Vector2()
         state = {
@@ -1306,6 +1362,7 @@ export const feature = {
             root,
             step(ctx2, dt) {
                 const camera = ctx2.camera
+                if (mirrorPending) leaveMirror(camera)
                 uDt.value = Math.min(dt, 1 / 20)
                 uFrame.value = (Math.imul(ctx2.time.frame, 7919) + 104729) >>> 0
                 renderer.getDrawingBufferSize(size)
