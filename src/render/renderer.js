@@ -241,6 +241,15 @@ export function createRenderGuard(renderer) {
     }
 }
 
+/**
+ * Post draws the canvas without a depth buffer; whoever draws the scene on it again needs one. three keeps the
+ * canvas's render pass until its size changes, so setting the flag alone would miss the attachment and throw.
+ */
+export function restoreCanvasDepth(renderer) {
+    renderer.depth = true
+    renderer.backend.updateSize()
+}
+
 function replaceCanvas(old) {
     const fresh = document.createElement('canvas')
     fresh.id = old.id

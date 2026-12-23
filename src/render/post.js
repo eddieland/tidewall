@@ -67,7 +67,7 @@ import {
 import * as THREE from 'three/webgpu'
 
 import { canvasPixelRatio } from '../core/tiers.js'
-import { createRenderGuard } from './renderer.js'
+import { createRenderGuard, restoreCanvasDepth } from './renderer.js'
 
 export const DEBUG_VIEWS = ['final', 'no-post', 'normals', 'depth', 'bloom', 'volumetrics', 'streak', 'zones']
 const PARTS = [
@@ -789,7 +789,7 @@ export const feature = {
          * Compile what the scene pass draws, a few pipelines at a time, so that the page can say how far it is and
          * the browser does not take it for dead. What this misses is compiled by the first frames, as ever.
          */
-        async function prepare(onProgress) {
+        async function prepare(job) {
             const { scenePass } = graph
             const guard = createRenderGuard(renderer)
             guard.save()
@@ -801,11 +801,24 @@ export const feature = {
                 scenePass.setSize(bufferSize.x, bufferSize.y)
                 renderer.setRenderTarget(scenePass.renderTarget)
                 renderer.setMRT(scenePass.getMRT())
-                await renderer.compileAsync(scene, camera, null, (event) => onProgress(event.loaded, event.total))
+                // compileAsync asks the renderer, not the target, whether there is depth, and a pipeline made for
+                // the wrong answer is made again in the first frame. It asks at once: the frames that may already
+                // run while we wait must find the flag as it was.
+                renderer.depth = true
+                const compiled = renderer.compileAsync(scene, camera, null, (event) =>
+                    job.onProgress(event.loaded, event.total),
+                )
+                renderer.depth = false
+                await compiled
                 renderer.setRenderTarget(null)
                 renderer.setMRT(null)
             } catch (error) {
-                guard.recover()
+                // Late, the state saved above is not ours to put back: frames have run since.
+                if (job.late) {
+                    renderer.setRenderTarget(null)
+                    renderer.setMRT(null)
+                } else guard.recover()
+                renderer.depth = false
                 console.warn('[post] could not prepare the shaders ahead of time', error)
             }
         }
@@ -851,7 +864,7 @@ export const feature = {
         }
 
         function restorePlain() {
-            renderer.depth = true
+            restoreCanvasDepth(renderer)
             renderer.toneMapping = THREE.ACESFilmicToneMapping
             renderer.outputColorSpace = THREE.SRGBColorSpace
             ctx.events.off('resize', nativePixelRatio)

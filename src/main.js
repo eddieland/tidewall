@@ -16,7 +16,13 @@ import { createFeatures } from './core/features.js'
 import { createReport, describeError } from './core/report.js'
 import { canvasPixelRatio, detectTier } from './core/tiers.js'
 import { bootProgress, bootStatus, bootStep, createToaster, hideBoot, nextPaint, showFatal } from './core/toast.js'
-import { createRenderGuard, createRenderer, displayIsHdr, probeAdapter } from './render/renderer.js'
+import {
+    createRenderGuard,
+    createRenderer,
+    displayIsHdr,
+    probeAdapter,
+    restoreCanvasDepth,
+} from './render/renderer.js'
 
 const MAX_DT = 1 / 20
 const CAPTURE_DT = 1 / 30
@@ -130,12 +136,20 @@ async function boot() {
     ensureLight(ctx)
     // Compiling the scene's shaders is the longest wait on a new device. A driver may never finish one of them, and
     // the first frame can do without, so this step has a limit. A capture stays as it was: frame by frame.
+    // Past the limit it goes on beside the running frames: see render() for what that asks of them.
     if (!capture && ctx.api.post?.prepare && params.get('prepare') !== '0') {
         bootStep('Preparing the materials', 0, 1)
         await nextPaint()
-        const limit = new Promise((resolve) => setTimeout(resolve, PREPARE_TIMEOUT_MS))
-        const show = (n, of) => bootProgress(`Preparing the materials: ${n} of ${of}`, n / of)
-        await Promise.race([limit, ctx.api.post.prepare(show)])
+        const ms = Number(params.get('prepare')) || PREPARE_TIMEOUT_MS
+        const limit = new Promise((resolve) => setTimeout(resolve, ms))
+        const job = {
+            late: false,
+            onProgress(n, of) {
+                if (!job.late) bootProgress(`Preparing the materials: ${n} of ${of}`, n / of)
+            },
+        }
+        await Promise.race([limit, ctx.api.post.prepare(job)])
+        job.late = true
     }
     bootStep('Last step: drawing the first frame', 1, 1)
     if (!capture) await nextPaint()
@@ -155,6 +169,9 @@ async function boot() {
     }
 
     function render() {
+        // A frame starts at the canvas. three leaves the scene's target set while it still compiles beside us.
+        renderer.setRenderTarget(null)
+        renderer.setMRT(null)
         guard.save()
         if (ctx.renderFrame !== plainRender) {
             try {
@@ -168,7 +185,7 @@ async function boot() {
                 ctx.renderFrame = plainRender
                 // Post had taken tone mapping over; give the plain path its default back.
                 renderer.toneMapping = THREE.ACESFilmicToneMapping
-                renderer.depth = true
+                restoreCanvasDepth(renderer)
                 renderer.outputColorSpace = THREE.SRGBColorSpace
                 guard.save()
             }

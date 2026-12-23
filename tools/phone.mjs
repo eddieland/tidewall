@@ -98,6 +98,22 @@ async function open(name, { phone = 'large', landscape = true, query = '', init 
     return t
 }
 
+/** Mean brightness of the canvas, 0 to 1, read in the task that drew it. */
+const picture = (t) =>
+    t.page.evaluate(
+        () =>
+            new Promise((resolve) => {
+                requestAnimationFrame(() => {
+                    const small = new OffscreenCanvas(64, 32).getContext('2d')
+                    small.drawImage(window.__ctx.renderer.domElement, 0, 0, 64, 32)
+                    const { data } = small.getImageData(0, 0, 64, 32)
+                    let sum = 0
+                    for (let i = 0; i < data.length; i += 4) sum += data[i] + data[i + 1] + data[i + 2]
+                    resolve(sum / (data.length * 0.75 * 255))
+                })
+            }),
+    )
+
 const fatalShown = (page) => page.evaluate(() => document.getElementById('fatal').classList.contains('on'))
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -196,6 +212,33 @@ const failureCases = [
         t.check(!(await fatalShown(t.page)), 'and the panel can be dismissed')
         await t.close()
     },
+    ...['webgpu', 'webgl'].flatMap((backend) => [
+        async () => {
+            // Post breaks in the middle of the game: the plain picture takes over, with its depth buffer.
+            const t = await open(`post-breaks-${backend}`, { query: `${LIGHT},world&backend=${backend}&scale=0.25` })
+            await t.frames(3)
+            await t.page.evaluate(() => {
+                window.__ctx.renderFrame = () => {
+                    throw new Error('broken on purpose')
+                }
+            })
+            await t.frames(3)
+            t.check(!(await fatalShown(t.page)), 'the plain picture takes over when post breaks')
+            t.check((await picture(t)) > 0.002, 'and it is a picture')
+            await t.shot()
+            await t.close()
+        },
+        async () => {
+            // The materials take longer than we wait: the game starts beside the compiler.
+            const query = `${LIGHT},world&backend=${backend}&scale=0.25&prepare=1&postbreak=bloom`
+            const t = await open(`late-${backend}`, { query })
+            t.check((await picture(t)) > 0.002, 'a picture while the materials are still being prepared')
+            await t.frames(4)
+            t.check(!(await fatalShown(t.page)) && (await picture(t)) > 0.002, 'and after')
+            t.check(t.problems.length === 0, `no errors ${t.problems.join('; ')}`)
+            await t.close()
+        },
+    ]),
     async () => {
         const t = await open('empty-scene', { query: 'only=shading,hud,diag&diag=1&backend=webgl' })
         await t.frames(100)

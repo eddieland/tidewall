@@ -441,9 +441,13 @@ function cullCpu(s, batch) {
         const attribute = mesh.instanceMatrix
         mesh.count = visibleByLod[k]
         mesh.visible = visibleByLod[k] > 0
-        // Reuse the one range object: only the packed head of the buffer is uploaded.
-        const range = attribute.updateRanges[0]
-        if (range) range.count = visibleByLod[k] * 16
+        if (visibleByLod[k] === 0) continue
+        // Only the packed head of the buffer is uploaded. three empties the list after every upload, and no list
+        // means everything; the range object is ours, so nothing is allocated.
+        const range = (mesh.userData.range ??= { start: 0, count: 0 })
+        range.count = visibleByLod[k] * 16
+        attribute.updateRanges.length = 0
+        attribute.updateRanges.push(range)
         attribute.needsUpdate = true
     }
 }
@@ -794,8 +798,8 @@ export const feature = {
             },
             /** Cull against this camera right now (for a caller that moves the camera after our update). */
             cullNow(camera = ctx.camera) {
-                if (!s.frozen) readCamera(s, camera)
-                cullNow(s, true)
+                const changed = !s.frozen && readCamera(s, camera)
+                cullNow(s, changed || s.dirty)
             },
             verify: () => verify(s),
             lodTints: LOD_TINTS,

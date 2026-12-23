@@ -43,7 +43,7 @@
 //
 // Memory scales the same way: the 4096 shadow map is 64 MB of depth, 2048 is 16 MB, 1024 is 4 MB; 400k particles
 // at 48 bytes are 19 MB of storage buffers, 30k are 1.4 MB. Safari reloads a page that uses too much without a word,
-// so the phone tier also shrinks some tiles, the sign atlas and the environment map: about 55 MB on the GPU, 70 on low.
+// so the phone tier also shrinks some tiles and the sign atlas: about 55 MB on the GPU, 70 on low.
 
 export const TIERS = {
     // RTX 5090 class on an OLED HDR monitor: native resolution, everything on.
@@ -119,7 +119,7 @@ export const TIERS = {
         level: 0,
         renderScale: 0.8,
         renderScaleMin: 0.45,
-        renderScaleMax: 0.8, // time to spare goes into a steadier rate and a cooler phone, not into pixels
+        renderScaleMax: 0.8, // time to spare goes into more frames, not into pixels
         targetFps: 30,
         maxPixelRatio: 1.5,
         maxPixels: 1_000_000, // canvas pixels, whatever the ratio says: a tablet has three phones' worth
@@ -136,8 +136,8 @@ export const TIERS = {
         lodBias: 0.45,
         hdr: false,
         cull: 'cpu', // instancing: cull in JavaScript on WebGPU too
-        gridVoxelM: 2, // light grid: a quarter of the voxels of low's 1.5 m to trace and store
-        textureScale: 0.5, // tiles made in JavaScript and the environment map, relative to low
+        gridVoxelM: 2, // light grid: under half the voxels of low's 1.5 m to trace and store
+        textureScale: 0.5, // tiles made in JavaScript, relative to low
         clutterScale: 0.15,
         bloomLevels: 4, // of the post chain's pyramid: two passes less than low
         smallTargets: true, // 8-bit display target
@@ -213,10 +213,12 @@ export function pickTierName({ backend, adapter, phone = false, override = null 
     return 'high'
 }
 
-/** A phone or tablet. An iPad calls itself a Macintosh, so the main pointer decides where the name does not. */
+/** A phone or tablet, by name, or by its main pointer where the name says nothing. */
 export function isPhone() {
     if (typeof navigator === 'undefined') return false
     if (/android|iphone|ipad|ipod|mobile/i.test(navigator.userAgent)) return true
+    // With a trackpad an iPad has a precise pointer, but no Macintosh has a touch screen.
+    if (/macintosh/i.test(navigator.userAgent) && navigator.maxTouchPoints > 1) return true
     const coarse = typeof matchMedia === 'function' && matchMedia('(hover: none) and (pointer: coarse)').matches
     return coarse && navigator.maxTouchPoints > 1
 }
