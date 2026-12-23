@@ -79,7 +79,43 @@
                 text-transform: uppercase;
                 font-size: 11px;
             }
+            #boot p {
+                box-sizing: border-box;
+                width: min(520px, 86vw);
+                margin: 0;
+                line-height: 1.5;
+            }
+            #boot-step {
+                min-height: 1.5em;
+            }
+            #boot-bar {
+                width: min(520px, 86vw);
+                height: 3px;
+                background: rgba(127, 149, 161, 0.25);
+            }
+            #boot-bar i {
+                display: block;
+                width: 0;
+                height: 100%;
+                background: var(--cyan);
+            }
+            #boot-slow {
+                color: var(--sodium);
+            }
+            /* No touch controls exist: say so where a finger is the only pointer. */
+            #boot .touch-note {
+                display: none;
+                padding: 8px 12px;
+                border-left: 3px solid var(--sodium);
+                background: var(--panel);
+            }
+            @media (hover: none) and (pointer: coarse) {
+                #boot .touch-note {
+                    display: block;
+                }
+            }
             #boot-lines {
+                font-size: 11px;
                 width: min(520px, 86vw);
                 max-height: 50vh;
                 overflow: hidden;
@@ -207,6 +243,17 @@
         <div id="boot">
             <h1>TIDEWALL</h1>
             <div class="sub" id="boot-status">Station 9 · starting</div>
+            <p>
+                Building the scene. The hall, the water and the sound are generated here in your browser, not
+                downloaded. A slower graphics chip needs longer.
+            </p>
+            <div id="boot-bar"><i></i></div>
+            <p id="boot-step" role="status">Starting</p>
+            <p id="boot-slow" hidden>
+                This step is taking longer than usual. If nothing changes for a minute, reload the page, or try a
+                computer with a current Chrome or Edge.
+            </p>
+            <p class="touch-note">Tidewall needs a computer with a keyboard and mouse. It has no touch controls.</p>
             <div id="boot-lines"></div>
         </div>
         <div id="fatal" role="alert">
