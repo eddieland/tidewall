@@ -1,0 +1,92 @@
+name: Preview
+
+# Puts a pull request on Vercel when it gets the label `preview`, and at no other time. Vercel builds main and the
+# branches called preview/<number>, and skips every other push. This puts the newest commit of the pull request on that
+# branch, waits for the page, writes its address on the pull request and takes the label off again. So the same label
+# asks for the next one.
+#
+# GitHub starts nothing here while the pull request has a merge conflict: solve it, take the label off, put it on again.
+on:
+  pull_request:
+    types: [labeled]
+
+permissions: {}
+
+concurrency:
+  group: preview-${{ github.event.number }}-${{ github.event.label.name }}
+  cancel-in-progress: true
+
+jobs:
+  preview:
+    # A pull request from a fork gets a token that may not write, so it cannot ask.
+    if: github.event.label.name == 'preview' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write # the branch preview/<number> and its commit
+      pull-requests: write # the comment, and taking the label off
+      statuses: read # Vercel's word that the page is up
+    steps:
+      # Nothing of the pull request is checked out or run here.
+      - name: Ask Vercel for a preview
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          NUMBER: ${{ github.event.number }}
+        run: |
+          set -euo pipefail
+          api() { gh api "repos/$GH_REPO/$1" "${@:2}"; }
+          # Gone already if this run is a second attempt.
+          api "issues/$NUMBER/labels/preview" -X DELETE --silent || true
+          # The branches of pull requests that are closed by now. Another run may be doing the same.
+          for old in $(api git/matching-refs/heads/preview/ --jq '.[].ref | ltrimstr("refs/heads/preview/")'); do
+            if [[ "$old" =~ ^[0-9]+$ && "$(api "pulls/$old" --jq .state)" == closed ]]; then
+              api "git/refs/heads/preview/$old" -X DELETE --silent || true
+            fi
+          done
+          # An empty commit on top: Vercel builds no commit twice, and it has skipped this one. It keeps the author,
+          # whom Vercel looks at. The time makes it a new commit also when the last one failed.
+          sha="$(api "pulls/$NUMBER" --jq .head.sha)"
+          commit="$(api "git/commits/$sha" |
+            jq --arg sha "$sha" --arg number "$NUMBER" '{
+              message: "Preview of pull request \($number) at \($sha[:7])",
+              tree: .tree.sha,
+              parents: [$sha],
+              author: .author,
+              committer: (.author + {date: (now | todate)})
+            }' | api git/commits --input - --jq .sha)"
+          if api "git/ref/heads/preview/$NUMBER" --silent 2> /dev/null; then
+            api "git/refs/heads/preview/$NUMBER" -X PATCH -f sha="$commit" -F force=true --silent
+          else
+            api git/refs -f ref="refs/heads/preview/$NUMBER" -f sha="$commit" --silent
+          fi
+          # Vercel's newest word on the commit, and its own page for the build: https://vercel.com/TEAM/PROJECT/ID
+          newest='[.[] | select(.context | startswith("Vercel"))][0]
+            | if . == null then "none"
+              elif (.description // "" | startswith("Canceled")) then "skipped \(.target_url)"
+              else "\(.state) \(.target_url)" end'
+          state=none
+          build=
+          for _ in $(seq 60); do
+            sleep 3
+            line="$(api "commits/$commit/statuses" --jq "$newest")" || continue
+            read -r state build <<< "$line"
+            [[ "$state" == none || "$state" == pending ]] || break
+          done
+          # The address of the branch, where every preview of this pull request is. A dot in a name is left out of it.
+          IFS=/ read -r _ _ _ team project _ <<< "$build"
+          address="https://${project//./}-git-preview-$NUMBER-$team.vercel.app"
+          short="${sha:0:7}"
+          case "$state" in
+            success) words="Preview of $short: $address" ;;
+            pending)
+              words="Vercel is still building the preview of $short: $build"
+              words+=$'\n\n'"Once that says ready, it is at $address. Until then an older preview may be there."
+              ;;
+            none) words="Vercel has not started to build a preview of $short." ;;
+            skipped) words="Vercel skipped the preview of $short: $build" ;;
+            *) words="Vercel could not build the preview of $short: $build" ;;
+          esac
+          words+=$'\n\n'"Put the label \`preview\` on again for the newest commit."
+          api "issues/$NUMBER/comments" -f body="$words" --silent
+          [[ "$state" == success || "$state" == pending ]]
