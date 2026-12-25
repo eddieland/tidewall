@@ -294,7 +294,7 @@ export const feature = {
             light.name = `flash-light-${i + 1}`
             light.position.set(0, -50, 0)
             scene.add(light)
-            pool.push({ light, peak: 0, seconds: 1, age: 1 })
+            pool.push({ light, peak: 0, seconds: 1, age: 1, rise: 0 })
         }
 
         // --- 2. The light grid ---------------------------------------------------------------------------------
@@ -472,7 +472,7 @@ export const feature = {
              * `intensity` is in lamp units: 1 reads 1.0 on a white surface 3 m away. `color` is anything
              * THREE.Color.set accepts, or an [r, g, b] array. Steals the dimmest slot when all are busy.
              */
-            flash(pos, color, intensity = 1, seconds = 0.12) {
+            flash(pos, color, intensity = 1, seconds = 0.12, rise = 0) {
                 let best = pool[0]
                 let bestLevel = Infinity
                 for (let i = 0; i < pool.length; i++) {
@@ -491,7 +491,9 @@ export const feature = {
                 best.peak = intensity * FLASH_UNIT
                 best.seconds = Math.max(seconds, 1e-3)
                 best.age = 0
-                best.light.intensity = best.peak
+                // rise: seconds to the peak, for a flash big enough to fall under flash safety.
+                best.rise = Math.max(0, rise)
+                best.light.intensity = best.rise > 0 ? 0 : best.peak
                 best.light.distance = Math.min(60, Math.max(8, 16 * Math.sqrt(Math.max(intensity, 0))))
             },
         }
@@ -521,8 +523,10 @@ export const feature = {
             if (slot.age >= slot.seconds) continue
             slot.age += dt
             const left = Math.max(0, 1 - slot.age / slot.seconds)
-            // Fast attack is the first frame itself; the tail falls off as a cube, like a cooling spark.
-            slot.light.intensity = slot.peak * left * left * left
+            // Fast attack is the first frame itself, unless it was asked to rise; the tail falls off as a cube,
+            // like a cooling spark.
+            const up = slot.rise > 0 ? Math.min(1, slot.age / slot.rise) : 1
+            slot.light.intensity = slot.peak * left * left * left * up
         }
     },
 

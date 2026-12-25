@@ -648,6 +648,13 @@ export const feature = {
             get yaw() {
                 return s.yaw
             },
+            /** For the director's slow turn on the lift; anything else that wants a heading uses teleport. */
+            set yaw(value) {
+                if (!Number.isFinite(value)) return
+                s.yaw = value
+                if (s.yaw > Math.PI) s.yaw -= Math.PI * 2
+                else if (s.yaw < -Math.PI) s.yaw += Math.PI * 2
+            },
             get pitch() {
                 return s.pitch
             },

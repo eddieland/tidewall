@@ -38,8 +38,6 @@ import { BORE_CURVE } from '../sim/flood.js'
 const RISE_M = 0.25 // how far the water climbs between the stair and the pump
 const RISE_S = 42
 const RISE_STARTS_BY_S = 26 // the water starts to climb this long after entry even if nobody touched it
-const TURN_Z = -50 // the turn starts when the player is this far down the hall: under the last rain shaft,
-// thirty meters from the pump, which fills the view from there
 const TURN_AFTER_S = 150 // ... or after this long, wherever they are
 
 /** The turn, in seconds after the pump stops. */
@@ -56,7 +54,6 @@ const TURN = {
     burst: 10.6,
 }
 const WADE_SAG = 0.3 // the lamps lose this much on the way up the aisle: the pump is failing, and the hall with it
-const WADE_SAG_FROM_Z = 60 // ... from the foot of the stair
 const BROWNOUT = 0.5 // lamp power after the pump stops
 // Dark has to be dark. The post's meter opens up by as much as a stop when the lamps die, which is what an eye
 // does and what this scene must not do: the exposure comes down with the lamps and stays there until the dawn.
@@ -85,6 +82,10 @@ const FLOOD_TOP_M = 13.5
 const DAWN_FROM_Y = 19.5 // the lift is this high when the storm starts to break
 const DAWN_S = 13
 const END_AFTER_S = 9 // the card, this long after the lift stops
+const LAMP_DROWNED_S = 5 // the lamp is out this long after the bore has had it, and comes back with a stutter
+const HOLD_OFF_M = 7.5 // the current holds a swimmer this far from the lift while its deck is out of their reach
+const FACE_FROM_Y = 9 // from this height the ride turns an idle passenger toward where the light will come from
+const FACE_RAD_PS = 0.42
 const STRIKE_EVERY_S = 4.6 // lightning while the hall drowns (the sky enforces flash safety itself)
 
 const LINES = {
@@ -106,6 +107,13 @@ const smooth = (x) => {
     return t * t * (3 - 2 * t)
 }
 const lerp = (a, b, t) => a + (b - a) * t
+/** The shortest turn from one yaw to another, in radians. */
+const turnBy = (from, to) => {
+    let d = (to - from) % (Math.PI * 2)
+    if (d > Math.PI) d -= Math.PI * 2
+    else if (d < -Math.PI) d += Math.PI * 2
+    return d
+}
 const clamp = (x, lo, hi) => Math.min(hi, Math.max(lo, x))
 
 let S = null
@@ -117,6 +125,10 @@ export const feature = {
 
     async init(ctx) {
         const layout = ctx.layout
+        const place = layout?.arc ?? {}
+        const TURN_Z = place.turnZ ?? -50
+        const SAG_FROM_Z = place.sagFromZ ?? 60
+        const GALLERY_Y = place.galleryY ?? 3.5
         if (!layout?.heart || !layout?.lift) {
             ctx.api.director = { phase: 'none', t: 0, sinceBurst: -1, waypoint: null, liftTopY: 0, pose() {}, skip() {} }
             return
@@ -163,7 +175,10 @@ export const feature = {
             boreAge: 0, // seconds the bore has run
             hitLift: false,
             strikeS: 0,
-            liftRestY: lift.travel[0],
+            liftUp: false, // called to the gallery stop
+            lampOutS: 0,
+            faceYaw: null, // the yaw the ride last gave an idle passenger
+            lookTaken: false, // they looked for themselves: the ride leaves their head alone
             liftTopY: lift.travel[0],
             liftV: 0,
             liftAtTop: false,
@@ -249,6 +264,8 @@ export const feature = {
             u.blackout.value.z = BEACON_KEEP_M
             s.rowsDark = 0
             enter('turn')
+            // Nothing to walk to any more: the errand and its marker go with the pump.
+            aim('', null)
             emitCue('pump-stop', s.heartPos)
         }
 
@@ -259,17 +276,57 @@ export const feature = {
             s.boreZ = hall.min[2]
             s.caught = false
             s.hitLift = false
-            // Whoever watched from the gallery finds the lift waiting at the gallery stop.
-            const p = player()?.position
-            const stops = lift.stops ?? []
-            s.liftRestY = p && p.y > 3.5 && stops.length > 1 ? stops[1] : lift.travel[0]
-            s.liftTopY = s.liftRestY
-            ctx.api.world?.lift?.setTopY?.(s.liftTopY)
-            s.wayLift.pos[1] = s.liftRestY + 1.4
+            s.liftUp = false
             emitCue('burst', s.heartPos)
             strike(1.25)
             player()?.shake?.(0.75)
-            ctx.api.lights?.flash?.([heart[0], heart[1], heart[2] + 5], [0.7, 0.85, 1], 7, 0.7)
+            // Its own light comes up over three frames, as the sky's does (flash safety).
+            ctx.api.lights?.flash?.([heart[0], heart[1], heart[2] + 5], [0.7, 0.85, 1], 7, 0.7, 0.05)
+        }
+
+        /**
+         * The lift comes to whoever needs it: up to the gallery stop for someone dry on the catwalks, down to the
+         * floor for anyone else, a swimmer above all, who can only get aboard a deck that is under them. It never
+         * comes down on somebody: true while they are below the deck, inside its square.
+         */
+        function callLift(dt, p) {
+            const stops = lift.stops ?? []
+            const pos = p?.position
+            if (pos && stops.length > 1) {
+                if (!p.swimming && pos.y > GALLERY_Y + 1) s.liftUp = true
+                else if (p.swimming || pos.y < GALLERY_Y) s.liftUp = false
+            }
+            const below =
+                pos !== undefined &&
+                pos.y < s.liftTopY - 0.35 &&
+                Math.abs(pos.x - lift.pos[0]) < liftHalf[0] + 0.5 &&
+                Math.abs(pos.z - lift.pos[2]) < liftHalf[1] + 0.5
+            const want = s.liftUp ? stops[1] : lift.travel[0]
+            if (want !== s.liftTopY && !(below && want < s.liftTopY)) {
+                const step = LIFT_MPS * dt
+                s.liftTopY = want > s.liftTopY ? Math.min(want, s.liftTopY + step) : Math.max(want, s.liftTopY - step)
+                ctx.api.world?.lift?.setTopY?.(s.liftTopY)
+                s.wayLift.pos[1] = s.liftTopY + 1.4
+            }
+            return below
+        }
+
+        /**
+         * The last picture is the sunrise, and everybody comes aboard facing the other way. On the way up the
+         * ride turns a passenger toward it, slowly, for as long as they do not look anywhere themselves.
+         */
+        function faceDawn(dt) {
+            const p = player()
+            const sun = ctx.api.sky?.dawnDir
+            if (!p || !sun || s.lookTaken || ctx.api.photomode?.active) return
+            if (s.faceYaw !== null && Math.abs(turnBy(p.yaw, s.faceYaw)) > 0.004) {
+                s.lookTaken = true
+                return
+            }
+            const left = turnBy(p.yaw, Math.atan2(-sun.x, -sun.z))
+            const rate = Math.min(FACE_RAD_PS, Math.abs(left) * 1.4 + 0.03) * dt
+            p.yaw = p.yaw + Math.max(-rate, Math.min(rate, left))
+            s.faceYaw = p.yaw
         }
 
         function startRide() {
@@ -292,15 +349,15 @@ export const feature = {
                 say(LINES.arrive, 7)
             }
             // The reveal: a step toward the rail, or five seconds of standing still, and the storm shows the hall.
-            if (s.cue === 1 && s.t > 1.5 && (s.t > 5.5 || (p && p.position.z < 81.2))) {
+            if (s.cue === 1 && s.t > 1.5 && (s.t > 5.5 || (p && p.position.z < (place.revealZ ?? 81.2)))) {
                 s.cue = 2
                 strike(0.9)
             }
-            if (s.cue === 2 && (s.t > 10 || (p && p.position.y < 5.4))) {
+            if (s.cue === 2 && (s.t > 10 || (p && p.position.y < (place.stairY ?? 5.4)))) {
                 s.cue = 3
                 aim(LINES.errand, s.wayHeart)
             }
-            if (p && p.depth > 0.25 && p.position.y < 1.5) {
+            if (p && p.depth > 0.25 && p.position.y < (place.floorY ?? 1.5)) {
                 if (s.cue < 3) aim(LINES.errand, s.wayHeart)
                 enter('wade')
             }
@@ -313,7 +370,7 @@ export const feature = {
             }
             // The nearer the pump, the less power the lamps have. It never comes back on the way out.
             const p = player()
-            if (p) s.sag = Math.max(s.sag, smooth((WADE_SAG_FROM_Z - p.position.z) / (WADE_SAG_FROM_Z - TURN_Z)))
+            if (p) s.sag = Math.max(s.sag, smooth((SAG_FROM_Z - p.position.z) / (SAG_FROM_Z - TURN_Z)))
             u.blackout.value.w = 1 - WADE_SAG * s.sag
         }
 
@@ -443,6 +500,7 @@ export const feature = {
                     // is. Nobody drowns here.
                     s.caught = true
                     s.caughtS = 0
+                    s.lampOutS = LAMP_DROWNED_S
                     emitCue('caught', p.position)
                     const dx = lift.pos[0] - p.position.x
                     const dz = lift.pos[2] - p.position.z
@@ -457,6 +515,7 @@ export const feature = {
                 s.caught = true
                 s.caughtS = CAUGHT_UNDER_S
             }
+            const below = callLift(dt, p)
             if (p && s.caught) {
                 const before = s.caughtS
                 s.caughtS += dt
@@ -474,10 +533,24 @@ export const feature = {
                     cz = Math.sign(dz) * 4
                 } else if (Math.abs(dx) > liftHalf[0]) cz = dz * 0.8
                 const c = Math.hypot(cx, cz) || 1
-                const pull = CURRENT_MPS * Math.min(1, s.caughtS / 1.5) * Math.min(1, Math.max(0, (d - 1.5) / 6))
-                p.setCurrent?.((cx / c) * pull, (cz / c) * pull)
+                // Not under a deck that is still above them: the flood holds them off until the lift is down.
+                const hold = p.position.y < s.liftTopY - 0.2 ? HOLD_OFF_M : 1.5
+                const pull = CURRENT_MPS * Math.min(1, s.caughtS / 1.5) * Math.min(1, Math.max(0, (d - hold) / 6))
+                if (below) p.setCurrent?.(-CURRENT_MPS * 0.6, 0)
+                else p.setCurrent?.((cx / c) * pull, (cz / c) * pull)
             }
-            if (p && onLift(p.position)) startRide()
+            drownLamp(dt)
+            if (p && s.liftTopY === (s.liftUp ? (lift.stops?.[1] ?? lift.travel[0]) : lift.travel[0]) && onLift(p.position)) {
+                startRide()
+            }
+        }
+
+        /** The lamp the bore went over: out, then a stutter, then back. */
+        function drownLamp(dt) {
+            if (s.lampOutS <= 0) return
+            s.lampOutS -= dt
+            // One false start: on, off for a quarter of a second, on for good.
+            u.flashlight.value = s.lampOutS <= 0.45 || (s.lampOutS < 0.9 && s.lampOutS > 0.7) ? 1 : 0
         }
 
         /** The middle of the aisle between two pillar columns (or outside the last one) nearest to x. */
@@ -509,6 +582,8 @@ export const feature = {
             u.surge.value = Math.min(1, u.surge.value + dt / 1.2)
             // No strikes of our own here: the shaft is open to the sky, and a flash in it is the whole frame.
             floodShaft(dt)
+            drownLamp(dt)
+            if (s.liftTopY > FACE_FROM_Y) faceDawn(dt)
 
             if (!s.liftAtTop) {
                 // Up to speed in a second and a half, and it slows into the top stop.
@@ -543,9 +618,11 @@ export const feature = {
         function updateDawn(dt) {
             s.dawnT += dt
             floodShaft(dt)
+            faceDawn(dt)
             if (s.cue === 0 && s.t > 2.2) {
                 s.cue = 1
                 say(LINES.top, 7)
+                s.lampOutS = 0
                 u.flashlight.value = 0 // daylight: the lamp has done its work
                 // The one thing left to find is where the light comes from.
                 const sun = ctx.api.sky?.dawnDir
@@ -604,11 +681,11 @@ export const feature = {
                 u.flashlight.value = 1
                 ctx.api.enemies?.watch?.(s.heartPos)
             } else if (name === 'ride' || name === 'dawn') {
+                p?.teleport?.([lift.pos[0], lift.travel[0] + 0.05, lift.pos[2]], Math.PI / 2)
                 startTurn()
                 startRun()
                 s.boreZ = lift.pos[2] - 26
                 s.t = 4
-                p?.teleport?.([lift.pos[0], lift.travel[0] + 0.05, lift.pos[2]], Math.PI / 2)
                 u.flashlight.value = 1
                 u.blackout.value.set(s.boreZ - BLACKOUT_LAG_M, 3, BEACON_KEEP_M, 0.8)
                 if (name === 'dawn') {
