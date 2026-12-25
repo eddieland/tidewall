@@ -15,9 +15,12 @@
 //
 // URL: ?mute=1 starts muted, ?volume=0.5 sets the master level, ?hrtf=0 forces cheap equal-power panning.
 //
-// Events consumed: lightning, shot, reload, step, impact, explode, splash, break, zone, objective, enter, pause,
-// enemy:alert, enemy:calm, enemy:death, player:land, player:hurt, player:dead, player:respawn, player:flashlight.
-// It also reads ctx.api.enemies.list (a hum per living Lamplighter) and ctx.u.surge (the flood roar).
+// Events consumed: lightning, step, impact, explode, splash, break, zone, objective, enter, pause, enemy:alert,
+// enemy:calm, enemy:death, player:land, player:hurt, player:respawn, player:flashlight, and the director's 'cue'
+// and 'arc' (src/game/director.js): the pump that stops, each row of lamps dropping out, the water running back,
+// the hall holding its breath, the groan, the second of nothing, the outfall, the lift and first light are all
+// scored from those. It also reads ctx.api.enemies.list (a hum per living Lamplighter), ctx.u.surge (the flood
+// roar) and ctx.api.setpiece.under (the ear under water: one lowpass over everything).
 
 import { createEngine, prepareData } from './synth.js'
 
@@ -43,6 +46,7 @@ const state = {
     zone: 'hall',
     intensity: 0,
     alert: 0,
+    stillAt: -1, // sim time at which the hall goes still before the outfall; -1 = not armed
     volume: 0.85,
     hrtf: true,
     bedHrtf: false,
@@ -303,20 +307,6 @@ function subscribe(ctx) {
         const distanceM = Number.isFinite(e?.distanceM) ? e.distanceM : 150 + (1 - Math.min(1, power)) * 900
         engine.thunder(power, distanceM)
     })
-    // The player's own weapon sits in the head, not in the world.
-    on('shot', (e) => {
-        // Somebody else's shot (an origin well away from the camera) belongs in the world.
-        if (readPos(e?.origin) && state.engine) {
-            const ear = state.engine.ear
-            const d2 = (px - ear.x) ** 2 + (py - ear.y) ** 2 + (pz - ear.z) ** 2
-            if (d2 > 9) {
-                play('lamplighter-shot', { pos: e.origin })
-                return
-            }
-        }
-        play('shot')
-    })
-    on('reload', () => play('reload'))
     on('step', (e) => {
         state.stepSide = -state.stepSide
         const speed = Number.isFinite(e?.speed) ? e.speed : 3
@@ -337,7 +327,9 @@ function subscribe(ctx) {
     on('explode', (e) => play('explode', { pos: e?.pos, gain: Math.min(1.5, 0.6 + (e?.power ?? 1) * 0.4) }))
     on('splash', (e) => play('splash', { pos: e?.pos, gain: Math.min(1.5, 0.4 + (e?.power ?? 1) * 0.4) }))
     on('break', (e) => play('glass', { pos: e?.pos }))
-    on('objective', () => play('ui-objective'))
+    on('objective', (e) => {
+        if ((typeof e === 'string' ? e : e?.text) !== '') play('ui-objective')
+    })
     on('zone', (e) => {
         if (typeof e?.name === 'string') api.setZone(e.name)
     })
@@ -354,8 +346,70 @@ function subscribe(ctx) {
     on('enter', () => play('ui-confirm'))
     on('pause', () => play('ui-blip'))
     on('player:flashlight', () => play('dry', { gain: 0.5, pitch: 1.5 }))
-    on('player:dead', () => play('ui-deny', { gain: 1.2, pitch: 0.5 }))
     on('player:respawn', () => play('ui-confirm', { pitch: 0.75 }))
+
+    // --- The three minutes, scored from the director's cues ---
+    const layer = (name, level, seconds) => state.engine?.setLayer(name, level, seconds)
+    const hush = (level, seconds) => state.engine?.setHush(level, seconds)
+    on('arc', (e) => {
+        if (e?.phase === 'arrive') {
+            // In from the weather: the hall is quiet until the stair, and the pump is a long way off.
+            hush(0.55, 0.1)
+            hush(1, 14)
+        } else if (e?.phase === 'ride') {
+            layer('columns', 0.4, 6)
+            layer('water', 0.3, 4)
+        } else if (e?.phase === 'dawn') {
+            // Out through the roof: the rain is ending, the hall is under water behind you.
+            layer('rain', 0.22, 9)
+            layer('wind', 0.6, 9)
+            layer('columns', 0, 3)
+            layer('water', 0, 3)
+            layer('lamps', 0, 2)
+            layer('enemies', 0, 2)
+            layer('music', 0.25, 8)
+            play('dawn', { delay: 2.5 })
+        }
+    })
+    on('cue', (e) => {
+        const name = e?.name
+        if (name === 'pump-stop') {
+            play('pump-stop', { pos: e.pos })
+            layer('heart', 0, 2.8)
+        } else if (name === 'row-dark') {
+            play('relay', { pos: e.pos, pitch: 1 - 0.04 * (e.value ?? 0) })
+        } else if (name === 'lamp-on') {
+            play('dry', { gain: 0.5, pitch: 1.5 })
+        } else if (name === 'drawback') {
+            play('drawback')
+            layer('water', 0.2, 3)
+        } else if (name === 'hush') {
+            // Everything that was a comfort goes: the rain is still there, but a long way up.
+            layer('lamps', 0, 1.5)
+            layer('music', 0, 2)
+            hush(0.3, 2.4)
+        } else if (name === 'groan') {
+            play('groan', { pos: e.pos })
+            // ... and then the second of nothing before the outfall goes.
+            const turn = ctx.api.director?.turn
+            const leftS = turn ? turn.burst - turn.groan : 3.7
+            state.stillAt = ctx.time.t + Math.max(0.5, leftS - 1.5)
+        } else if (name === 'burst') {
+            state.stillAt = -1
+            hush(1, 0.05)
+            layer('water', 1, 0.3)
+            layer('columns', 0.6, 0.3)
+            play('seaburst', { pos: e.pos })
+        } else if (name === 'caught') {
+            play('plunge')
+        } else if (name === 'board') {
+            play('lift', { pos: e.pos })
+        } else if (name === 'wave-hit') {
+            play('wave-hit', { pos: e.pos })
+        } else if (name === 'top') {
+            play('lift-stop', { pos: e.pos })
+        }
+    })
 }
 
 const api = {
@@ -392,7 +446,7 @@ const api = {
 export const feature = {
     id: 'audio',
     label: 'Spatial audio',
-    describe: 'Synthesized HRTF sound in a six-second procedural reverb: storm, water, the Heart, weapon, music',
+    describe: 'Synthesized HRTF sound in a six-second procedural reverb: storm, water, the pump that stops, the sea, music',
 
     async init(ctx) {
         state.ctx = ctx
@@ -450,6 +504,11 @@ export const feature = {
         s.alert = Math.max(0, s.alert - realDt / 24)
         engine.setIntensity(Math.max(s.intensity, s.alert, ctx.u.surge?.value ?? 0))
         engine.setSurge(ctx.u.surge?.value ?? 0)
+        engine.setMuffle(ctx.api.setpiece?.under ?? 0)
+        if (s.stillAt >= 0 && ctx.time.t >= s.stillAt) {
+            s.stillAt = -1
+            engine.setHush(0.02, 0.5)
+        }
         engine.tick(realDt)
         if (!s.enabled) return
 

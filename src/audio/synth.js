@@ -11,6 +11,8 @@
 
 const TAU = Math.PI * 2
 const SPEED_OF_SOUND_MPS = 343
+const MUFFLE_OPEN_HZ = 20000
+const MUFFLE_SHUT_HZ = 420
 
 /** mulberry32, local so this file imports nothing. */
 export function makeRng(seed) {
@@ -204,7 +206,13 @@ export function createEngine(ac, options = {}) {
     trim.connect(limiter)
     limiter.connect(clipIn)
     clipIn.connect(clip)
-    clip.connect(master)
+    // Under water everything is heard through it: one lowpass over the whole mix (setMuffle).
+    const muffle = ac.createBiquadFilter()
+    muffle.type = 'lowpass'
+    muffle.Q.value = 0.5
+    muffle.frequency.value = MUFFLE_OPEN_HZ
+    clip.connect(muffle)
+    muffle.connect(master)
     master.connect(ac.destination)
 
     // --- Reverb: one convolver per zone, made on first use, cross-faded by setZone ---
@@ -388,42 +396,13 @@ export function createEngine(ac, options = {}) {
     // --- One-shot recipes: (out, t, pitch, power) -> seconds the voice stays busy ---
 
     const recipes = {
-        // The launcher: a pneumatic thunk, a crack, an exhale of air, and the barrel ringing.
-        shot(out, t, p) {
-            tone(out, t, { f: 150 * p, f1: 42 * p, glide: 0.09, d: 0.17, gain: 0.95 })
-            tone(out, t, { type: 'triangle', f: 330 * p, f1: 90 * p, glide: 0.05, d: 0.07, gain: 0.4 })
-            noise(out, t, { type: 'highpass', f: 2600, d: 0.035, a: 0.0005, gain: 0.85 })
-            noise(out, t + 0.004, { type: 'bandpass', f: 2100 * p, f1: 480 * p, q: 1.1, d: 0.22, gain: 0.5 })
-            noise(out, t + 0.02, { kind: 'pink', type: 'lowpass', f: 800, d: 0.32, gain: 0.5 })
-            ring(out, t + 0.002, 1730 * p, PLATE, 0.45, 0.06)
-            return 0.7
-        },
-        reload(out, t, p) {
-            // Vent, magazine out, magazine in, bolt, pressure coming back up.
-            noise(out, t, { type: 'bandpass', f: 3200, f1: 900, q: 0.8, d: 0.16, gain: 0.22 })
-            click(out, t + 0.16, 0.5, 2100 * p)
-            ring(out, t + 0.16, 640 * p, BAR, 0.12, 0.05)
-            click(out, t + 0.62, 0.7, 1500 * p)
-            tone(out, t + 0.62, { f: 190 * p, f1: 80 * p, d: 0.06, gain: 0.3 })
-            click(out, t + 0.86, 0.9, 2600 * p)
-            ring(out, t + 0.86, 910 * p, PLATE, 0.2, 0.06)
-            noise(out, t + 0.9, { type: 'bandpass', f: 500, f1: 2400, q: 2.5, a: 0.3, d: 0.1, gain: 0.1 })
-            return 1.4
-        },
-        // Empty: the valve opens on nothing.
+        // The lamp's switch: a dry valve click.
         dry(out, t, p) {
             click(out, t, 0.6, 2400 * p)
             tone(out, t, { f: 210 * p, f1: 120 * p, d: 0.03, gain: 0.25 })
             ring(out, t + 0.004, 1380 * p, PLATE, 0.09, 0.04)
             noise(out, t + 0.01, { type: 'bandpass', f: 4200, q: 1, d: 0.06, gain: 0.07 })
             return 0.2
-        },
-        // Hit marker: a dry tick that cuts through everything.
-        hit(out, t, p) {
-            tone(out, t, { f: 1760 * p, d: 0.035, a: 0.001, gain: 0.14 })
-            tone(out, t, { type: 'triangle', f: 2640 * p, d: 0.02, a: 0.001, gain: 0.08 })
-            click(out, t, 0.2, 3200 * p)
-            return 0.08
         },
         'step-concrete'(out, t, p) {
             tone(out, t, { f: 95 * p, f1: 52 * p, d: 0.07, gain: 0.5 })
@@ -560,7 +539,7 @@ export function createEngine(ac, options = {}) {
             return 1.4
         },
         'lamplighter-alert'(out, t, p) {
-            // The searchlight goes red: a rising two-voice siren, then three hard pips.
+            // The searchlight has found something: a rising two-voice query, then three hard pips.
             tone(out, t, { type: 'sawtooth', f: 392 * p, f1: 1396 * p, glide: 0.45, a: 0.05, d: 0.5, gain: 0.11 })
             tone(out, t, { type: 'square', f: 396 * p, f1: 1480 * p, glide: 0.45, a: 0.05, d: 0.5, gain: 0.06 })
             noise(out, t, { type: 'bandpass', f: 800, f1: 3600, q: 3, a: 0.2, d: 0.3, gain: 0.12 })
@@ -569,13 +548,6 @@ export function createEngine(ac, options = {}) {
                 tone(out, t + 0.52 + i * 0.11, { f: 2349 * p, d: 0.07, a: 0.002, gain: 0.12 })
             }
             return 1.1
-        },
-        'lamplighter-shot'(out, t, p) {
-            tone(out, t, { type: 'sawtooth', f: 2100 * p, f1: 180 * p, glide: 0.14, d: 0.16, a: 0.001, gain: 0.2 })
-            tone(out, t, { f: 3100 * p, f1: 240 * p, glide: 0.1, d: 0.12, a: 0.001, gain: 0.22 })
-            noise(out, t, { type: 'bandpass', f: 4200, f1: 700, q: 1.5, d: 0.12, a: 0.0005, gain: 0.5 })
-            tone(out, t, { f: 120 * p, f1: 50 * p, d: 0.12, gain: 0.5 })
-            return 0.4
         },
         'lamplighter-death'(out, t, p) {
             // The voice winds down and breaks up; the shell rings; the lamp pops.
@@ -589,6 +561,113 @@ export function createEngine(ac, options = {}) {
             noise(out, t + 1.25, { type: 'highpass', f: 2500, d: 0.06, a: 0.0005, gain: 0.6 })
             tone(out, t + 1.25, { f: 140 * p, f1: 38 * p, glide: 0.2, d: 0.4, gain: 0.7 })
             return 2.2
+        },
+        // --- The turn (src/game/director.js cues) ---
+        // The pump runs down: the drone of the motor falls through the floor, the chuff slows, a last clunk.
+        'pump-stop'(out, t, p) {
+            tone(out, t, { type: 'sawtooth', f: 58 * p, f1: 11 * p, glide: 3.4, a: 0.05, d: 3.6, gain: 0.34 })
+            tone(out, t, { f: 116 * p, f1: 20 * p, glide: 3.2, a: 0.05, d: 3.2, gain: 0.3 })
+            noise(out, t, { kind: 'brown', type: 'lowpass', f: 420, f1: 60, a: 0.1, d: 3.4, gain: 0.9 })
+            // Chuffs, each later than the last.
+            let at = 0.2
+            for (let i = 0; i < 9; i++) {
+                noise(out, t + at, { kind: 'pink', type: 'bandpass', f: 260 - i * 18, q: 1.4, a: 0.02, d: 0.16, gain: 0.5 })
+                at += 0.2 + i * 0.07
+            }
+            ring(out, t + 3.55, 92 * p, BAR, 2.4, 0.3, 0.004)
+            noise(out, t + 3.55, { kind: 'pink', type: 'lowpass', f: 900, d: 0.12, gain: 0.7 })
+            return 6
+        },
+        // A row of lamps loses power: the contactor drops out, and the tubes ping as they cool.
+        relay(out, t, p) {
+            click(out, t, 1, 1700 * p)
+            tone(out, t, { f: 132 * p, f1: 58 * p, glide: 0.08, d: 0.16, gain: 0.8 })
+            noise(out, t, { kind: 'pink', type: 'lowpass', f: 1100, d: 0.09, gain: 0.7 })
+            ring(out, t + 0.01, 780 * p, PLATE, 0.5, 0.05)
+            tone(out, t + 0.02, { type: 'sawtooth', f: 100 * p, f1: 40 * p, glide: 0.5, a: 0.005, d: 0.5, gain: 0.08 })
+            return 0.8
+        },
+        // The water lets go and runs back to the outfall: a long drag of it over the floor, falling in pitch.
+        drawback(out, t, p) {
+            noise(out, t, { kind: 'pink', type: 'bandpass', f: 1300 * p, f1: 240 * p, q: 0.8, a: 1.3, d: 3.4, gain: 0.8 })
+            noise(out, t + 0.3, { type: 'bandpass', f: 3800, f1: 900, q: 1.2, a: 1.6, d: 2.6, gain: 0.16 })
+            noise(out, t, { kind: 'brown', type: 'lowpass', f: 260, a: 1.5, d: 3.2, gain: 0.8 })
+            return 5.5
+        },
+        // Steel holding back the sea, and not for long: a bowed groan, a creak that climbs, rivets letting go.
+        groan(out, t, p) {
+            for (const f of [41.2, 55, 61.7]) {
+                tone(out, t, { type: 'sawtooth', f: f * p, f1: f * p * 1.09, glide: 3, a: 0.7, d: 2.9, gain: 0.12 })
+            }
+            ring(out, t + 0.2, 98 * p, BELL, 3.4, 0.12, 0.5)
+            noise(out, t + 0.5, { kind: 'pink', type: 'bandpass', f: 320 * p, f1: 980 * p, q: 14, a: 1.4, d: 1.3, gain: 0.5 })
+            for (const at of [1.5, 2.15, 2.5, 2.72]) {
+                click(out, t + at, 0.8, 900 + at * 500)
+                tone(out, t + at, { f: 160, f1: 70, glide: 0.05, d: 0.09, gain: 0.5 })
+            }
+            return 4.2
+        },
+        // The outfall gives way: the blow, the tear of steel, and the sea coming through after it.
+        seaburst(out, t, p) {
+            tone(out, t, { f: 64 * p, f1: 22 * p, glide: 0.9, a: 0.004, d: 1.6, gain: 1.3 })
+            tone(out, t, { type: 'triangle', f: 128 * p, f1: 36 * p, glide: 0.4, a: 0.003, d: 0.6, gain: 0.6 })
+            noise(out, t, { type: 'highpass', f: 1800, d: 0.09, a: 0.001, gain: 1 })
+            noise(out, t, { kind: 'brown', type: 'lowpass', f: 900, f1: 120, a: 0.01, d: 2.6, gain: 1.5 })
+            ring(out, t + 0.03, 143 * p, BAR, 2.6, 0.22)
+            ring(out, t + 0.31, 211 * p, PLATE, 1.6, 0.14)
+            // The water: arrives a beat behind the blow and does not stop.
+            noise(out, t + 0.25, { kind: 'pink', type: 'lowpass', f: 2600, f1: 700, a: 0.5, d: 4.5, gain: 1 })
+            noise(out, t + 0.35, { type: 'bandpass', f: 3200, f1: 1400, q: 0.6, a: 0.7, d: 3.5, gain: 0.25 })
+            return 6
+        },
+        // The bore reaches the lift: a mass of water on a steel cage.
+        'wave-hit'(out, t, p) {
+            tone(out, t, { f: 78 * p, f1: 30 * p, glide: 0.5, a: 0.004, d: 0.9, gain: 1.1 })
+            noise(out, t, { kind: 'pink', type: 'lowpass', f: 3200, f1: 500, a: 0.01, d: 1.6, gain: 1.1 })
+            noise(out, t + 0.05, { type: 'bandpass', f: 4200, f1: 1500, q: 0.7, a: 0.08, d: 1.1, gain: 0.3 })
+            ring(out, t + 0.02, 176 * p, PLATE, 2.2, 0.2)
+            ring(out, t + 0.12, 437 * p, BAR, 1.2, 0.08)
+            return 2.6
+        },
+        // Going under: the thump of the water closing, and air leaving.
+        plunge(out, t, p) {
+            tone(out, t, { f: 90 * p, f1: 38 * p, glide: 0.25, d: 0.5, gain: 0.9 })
+            noise(out, t, { kind: 'brown', type: 'lowpass', f: 600, d: 0.7, a: 0.01, gain: 1.2 })
+            for (let i = 0; i < 9; i++) {
+                const at = 0.1 + rng() * 1.3
+                const f = (280 + rng() * 520) * p
+                tone(out, t + at, { f, f1: f * 1.7, glide: 0.07, d: 0.07, a: 0.004, gain: 0.16 })
+            }
+            return 1.6
+        },
+        // The lift: the brake lets go, the hoist motor winds up and holds, chain over the sheave.
+        lift(out, t, p) {
+            click(out, t, 1, 800)
+            ring(out, t, 118 * p, BAR, 1.2, 0.25)
+            tone(out, t + 0.1, { type: 'sawtooth', f: 37 * p, f1: 74 * p, glide: 1.6, a: 0.5, d: 22, gain: 0.16 })
+            tone(out, t + 0.1, { type: 'square', f: 111 * p, f1: 222 * p, glide: 1.6, a: 0.6, d: 22, gain: 0.035 })
+            noise(out, t + 0.1, { kind: 'pink', type: 'bandpass', f: 500, f1: 1100, q: 1.5, a: 1.2, d: 22, gain: 0.2 })
+            for (let i = 0; i < 40; i++) click(out, t + 0.6 + i * 0.27 + rng() * 0.03, 0.2 + rng() * 0.15, 2600 + rng() * 900)
+            return 11.5
+        },
+        'lift-stop'(out, t, p) {
+            tone(out, t, { f: 104 * p, f1: 46 * p, glide: 0.1, d: 0.3, gain: 0.9 })
+            click(out, t, 1, 1200)
+            ring(out, t, 131 * p, BAR, 2.8, 0.28)
+            ring(out, t + 0.18, 392 * p, PLATE, 1.4, 0.07)
+            noise(out, t + 0.05, { kind: 'pink', type: 'lowpass', f: 700, d: 0.4, gain: 0.5 })
+            return 3
+        },
+        // First light: an open fifth and its third coming up slowly out of nothing, and holding.
+        dawn(out, t, p) {
+            const chord = [73.42, 110, 146.83, 220, 277.18, 329.63, 440]
+            for (let i = 0; i < chord.length; i++) {
+                const f = chord[i] * p * (1 + (rng() - 0.5) * 0.003)
+                tone(out, t + i * 0.9, { f, a: 3.5 + i * 0.4, d: 16, gain: 0.085 / (1 + i * 0.22) })
+                tone(out, t + i * 0.9, { type: 'triangle', f: f * 2.003, a: 5, d: 12, gain: 0.012 })
+            }
+            noise(out, t, { kind: 'pink', type: 'bandpass', f: 880, q: 9, a: 5, d: 12, gain: 0.05 })
+            return 22
         },
         'ui-blip'(out, t, p) {
             tone(out, t, { f: 1175 * p, d: 0.05, a: 0.002, gain: 0.12 })
@@ -697,10 +776,7 @@ export function createEngine(ac, options = {}) {
     // How each sound sits in the room: reference distance (m), reverb send, loudness, minimum gap between plays.
     const DEFAULT_MIX = { ref: 3, wet: 0.25, gain: 1, gapS: 0.03 }
     const MIX = {
-        shot: { ref: 4, wet: 0.3, gain: 0.95, gapS: 0.05 },
-        reload: { ref: 2, wet: 0.12, gain: 0.7, gapS: 0.3 },
         dry: { ref: 2, wet: 0.08, gain: 0.7, gapS: 0.08 },
-        hit: { ref: 1, wet: 0, gain: 0.9, gapS: 0.03 },
         'step-concrete': { ref: 2, wet: 0.18, gain: 0.34, gapS: 0.12 },
         'step-wade': { ref: 2, wet: 0.2, gain: 0.55, gapS: 0.12 },
         'step-metal': { ref: 2, wet: 0.2, gain: 0.4, gapS: 0.12 },
@@ -716,16 +792,25 @@ export function createEngine(ac, options = {}) {
         'tube-tick': { ref: 1.5, wet: 0.1, gain: 1, gapS: 0.02 },
         'lamplighter-ping': { ref: 7, wet: 0.6, gain: 0.8, gapS: 0.15 },
         'lamplighter-alert': { ref: 8, wet: 0.45, gain: 0.9, gapS: 0.3 },
-        'lamplighter-shot': { ref: 7, wet: 0.35, gain: 0.85, gapS: 0.04 },
         'lamplighter-death': { ref: 8, wet: 0.5, gain: 0.8, gapS: 0.2 },
         'ui-blip': { ref: 1, wet: 0, gain: 1.2, gapS: 0.03 },
         'ui-confirm': { ref: 1, wet: 0.03, gain: 0.9, gapS: 0.05 },
         'ui-deny': { ref: 1, wet: 0.03, gain: 0.7, gapS: 0.05 },
         'ui-objective': { ref: 1, wet: 0.2, gain: 0.7, gapS: 0.3 },
         swell: { ref: 14, wet: 0.7, gain: 0.5, gapS: 1 },
+        'pump-stop': { ref: 30, wet: 0.5, gain: 1, gapS: 1 },
+        relay: { ref: 18, wet: 0.8, gain: 1, gapS: 0.1 },
+        drawback: { ref: 1, wet: 0.35, gain: 0.6, gapS: 1 },
+        groan: { ref: 40, wet: 0.8, gain: 1, gapS: 1 },
+        seaburst: { ref: 45, wet: 0.7, gain: 1.2, gapS: 1 },
+        'wave-hit': { ref: 8, wet: 0.5, gain: 1.1, gapS: 0.5 },
+        plunge: { ref: 1, wet: 0.05, gain: 0.9, gapS: 0.5 },
+        lift: { ref: 6, wet: 0.3, gain: 0.8, gapS: 2 },
+        'lift-stop': { ref: 6, wet: 0.4, gain: 0.9, gapS: 1 },
+        dawn: { ref: 1, wet: 0.5, gain: 1, gapS: 5 },
     }
     const lastPlayed = new Map()
-    for (const name of Object.keys(recipes)) lastPlayed.set(name, -1)
+    for (const name of Object.keys(recipes)) lastPlayed.set(name, -100)
 
     const ALIASES = {
         step: 'step-concrete',
@@ -741,8 +826,6 @@ export function createEngine(ac, options = {}) {
         'impact-grating': 'impact-metal',
         'impact-wood': 'impact-concrete',
         'impact-core': 'impact-metal',
-        'hit-marker': 'hit',
-        hitmarker: 'hit',
         'dry-fire': 'dry',
         empty: 'dry',
         'impact-rubber': 'impact-concrete',
@@ -753,7 +836,7 @@ export function createEngine(ac, options = {}) {
     /** A name nobody registered: find the nearest thing by what the name says, so a neighbour is not silent. */
     function guess(name) {
         if (name.includes('glass')) return 'glass'
-        if (name.includes('explo') || name.includes('burst') || name.includes('boom')) return 'explode'
+        if (name.includes('explo') || name.includes('boom')) return 'explode'
         if (name.includes('splash') || name.includes('water')) return 'splash'
         if (name.includes('metal') || name.includes('clank')) return 'impact-metal'
         if (name.includes('impact') || name.includes('debris')) return 'impact-concrete'
@@ -766,7 +849,7 @@ export function createEngine(ac, options = {}) {
 
     /**
      * Play a one-shot. x, y, z: world position, or hasPos false for a sound in the listener's head (the player's
-     * own weapon, UI). when: seconds from now. Returns false if the name is unknown or it was rate limited.
+     * own lamp, UI). when: seconds from now. Returns false if the name is unknown or it was rate limited.
      */
     function play(name, hasPos, x, y, z, gain, pitch, when) {
         let recipe = recipes[name]
@@ -866,14 +949,58 @@ export function createEngine(ac, options = {}) {
      * a layer turned down takes its tail with it.
      */
     function layer(name, levels) {
-        const bus = gainNode(levels?.[name] ?? 1)
+        const level = levels?.[name] ?? 1
+        // The pump has one bus per emitter: all of them answer to the layer's name.
+        const made = (layers[name] ??= { base: level, want: 1, buses: [] })
+        const bus = gainNode(level)
         bus.connect(bedBus)
-        bus.send = gainNode(levels?.[name] ?? 1)
+        bus.send = gainNode(level)
         bus.send.connect(reverbIn)
+        made.buses.push(bus)
         return bus
     }
 
+    function applyLayer(made, seconds) {
+        const t = ac.currentTime
+        const tc = Math.max(seconds, 0.01) / 3
+        const level = made.base * made.want * hush
+        for (const bus of made.buses) {
+            bus.gain.setTargetAtTime(level, t, tc)
+            bus.send.gain.setTargetAtTime(level, t, tc)
+        }
+    }
+
+    /**
+     * Fade one layer of the ambience ('rain', 'wind', 'columns', 'water', 'heart', 'lamps', 'enemies', 'music',
+     * 'surge') to `level` times its own level, reaching it in about `seconds`. The pump stops this way, and the
+     * rain ends.
+     */
+    function setLayer(name, level, seconds = 1) {
+        const made = layers[name]
+        if (!made) return
+        made.want = Math.max(0, +level || 0)
+        applyLayer(made, seconds)
+    }
+
+    /** Scale every layer at once, tails included: 0 is a hall holding its breath, 1 is the hall again. */
+    function setHush(level, seconds = 1) {
+        hush = Math.min(Math.max(+level || 0, 0), 1)
+        for (const name in layers) applyLayer(layers[name], seconds)
+    }
+
+    /** x in 0..1: how far under water the ear is. Writes only on change. */
+    function setMuffle(x) {
+        const level = Math.min(Math.max(+x || 0, 0), 1)
+        if (Math.abs(level - muffled) < 0.01 && !(level === 0 && muffled !== 0)) return
+        muffled = level
+        const hz = MUFFLE_OPEN_HZ * (MUFFLE_SHUT_HZ / MUFFLE_OPEN_HZ) ** level
+        muffle.frequency.setTargetAtTime(hz, ac.currentTime, 0.04)
+    }
+
     const beds = { started: false, enabled: true }
+    const layers = {}
+    let hush = 1
+    let muffled = 0
     const music = { level: 0, target: 0, filter: null, gain: null, tension: null, pulse: null, bus: null }
     const surge = { level: 0, gain: null, tone: null }
     const heart = { gain: null, rate: null, chuffRate: null }
@@ -1154,6 +1281,9 @@ export function createEngine(ac, options = {}) {
         setZone,
         setIntensity,
         setSurge,
+        setLayer,
+        setHush,
+        setMuffle,
         setListener,
         setLamp,
         setHum,

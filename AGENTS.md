@@ -16,7 +16,7 @@ npm run capture -- --shot hall-entry --size 640x360 --out captures/dev/me   # on
 npm run smoke -- --pass low                # plays the hall with real input events; minutes, so in the background
 npm run phone -- --group layout            # as a phone; also hands, failures (graphics broken on purpose), hall
 node src/dev/player-test.mjs               # the walking body; profiler-scaler-test.mjs is the automatic scaler
-node src/audio/check.mjs shot              # one sound of the audio check
+node src/audio/check.mjs seaburst          # one sound of the audio check
 npm run build:single                       # dist/tidewall.html, the self-contained file
 ```
 
