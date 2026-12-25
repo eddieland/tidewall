@@ -5,9 +5,9 @@ flooded hall at night, everything generated at load.
 
 ## Why this exists
 
-A tech demo for fun and for learning. The goal is to wow Eddie, and he says that this has not been met yet. He plays
-mostly on his phone, but a game may need a computer. (His word, written down 2026-12-24.) `NOTES.md` has the mission,
-and under "Follow-ups" what comes next, ordered by how much it adds for him.
+A tech demo for fun and for learning. The goal is to wow Eddie, and he says that this has not been met yet. It must
+be good on a phone and may also need a computer. (His word, written down 2026-12-24.) `NOTES.md` has the mission, and
+under "Follow-ups" what comes next, ordered by how much it adds for him.
 
 ## Commands
 
