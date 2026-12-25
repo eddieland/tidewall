@@ -2,23 +2,24 @@
 // Interactive smoke test of the PLAYABLE hall (not capture mode). Starts its own Vite dev server like
 // tools/capture.mjs, opens the demo in headless Chromium on the SwiftShader software WebGPU adapter and plays it
 // through real input events (keyboard, mouse buttons, mouse drags): dismiss the title card, walk the catwalk,
-// take the entry stair down into the water, fire at a pillar, at the water and toward a Lamplighter, reload,
-// flashlight, photo mode, the X-ray panel with a debug view and the wipe, the profiler, a tier-key reload.
+// take the entry stair down into the water, the lamp, photo mode, the X-ray panel with a debug view and the wipe,
+// the profiler, a tier-key reload. The `arc` pass starts where the outfall gives way (?arc=run), sprints to the
+// lift with the bore behind, rides it out of the hall and waits for the closing card.
 // After every step it asserts through window.__ctx that frames advance, no GPU or render error was counted, no
 // feature failed and the player is where a player can be.
 //
-//   node tools/smoke.mjs                      all three passes: low/webgpu (full), low/webgl2, high/webgpu (short)
-//   node tools/smoke.mjs --pass low           one pass: low | webgl | high
+//   node tools/smoke.mjs                      low/webgpu (full), low/webgl2 and high/webgpu (short), then the arc
+//   node tools/smoke.mjs --pass low           one pass: low | webgl | high | arc
 //   node tools/smoke.mjs --size 480x270       viewport (software rendering: keep it small)
 //   node tools/smoke.mjs --out captures/dev/smoke
-//   node tools/smoke.mjs --from stairs        full pass without the panel steps (reload, flashlight, X-ray, profiler,
-//                                             photo mode, pause): straight to the stair, the water and the shots
+//   node tools/smoke.mjs --from stairs        full pass without the panel steps (lamp, X-ray, profiler, photo
+//                                             mode, pause): straight to the stair and the water
 //   node tools/smoke.mjs --query "off=cloth"  extra URL parameters for every pass
 //   node tools/smoke.mjs --seconds 20         game time the full pass plays to (default 60); the scripted steps
 //                                             take about 17 s of it, the rest is a sprint down the aisle
 //
-// The page runs with ?nolock=1: headless Chromium gives no pointer lock, so looking is a mouse drag (the right
-// button here, so the left one is free to fire) and the weapon listens without the lock.
+// The page runs with ?nolock=1: headless Chromium gives no pointer lock, so looking is a mouse drag (with the
+// right button).
 //
 // It proves the game layer works end to end. It never proves speed: one frame is 1/20 s of game time here
 // whatever it costs, so "a minute of game time" is about 1200 frames.
@@ -61,8 +62,6 @@ const LOOK_RAD_PER_PX = 0.0022 // src/game/player.js
 const BOOT_TIMEOUT_MS = 420_000
 const STEP_TIMEOUT_MS = 240_000
 const VERBOSE = process.env.SMOKE_VERBOSE === '1'
-// What a bullet can hit that is part of the building (src/world/colliders.js).
-const SOLID_KINDS = ['concrete', 'metal', 'wood', 'glass', 'rubber', 'core', 'solid']
 
 function parseArgs(argv) {
     const options = { pass: 'all', size: '480x270', out: 'captures/dev/smoke', seconds: '60', query: '', from: '' }
@@ -118,7 +117,6 @@ function createDriver(page, options, passName) {
             const ctx = window.__ctx
             if (!ctx) return null
             const player = ctx.api.player
-            const weapon = ctx.api.weapon
             const smoke = window.__smoke ?? null
             return {
                 frame: ctx.time.frame,
@@ -157,8 +155,12 @@ function createDriver(page, options, passName) {
                       }
                     : null,
                 camera: { x: ctx.camera.position.x, y: ctx.camera.position.y, z: ctx.camera.position.z },
-                weapon: weapon ? { ammo: weapon.ammo, reloading: weapon.reloading, shots: weapon.shots } : null,
+                director: ctx.api.director
+                    ? { phase: ctx.api.director.phase, ended: ctx.api.director.ended === true, liftTopY: ctx.api.director.liftTopY }
+                    : null,
                 flashlight: ctx.u.flashlight.value,
+                bore: { x: ctx.u.bore.value.x, w: ctx.u.bore.value.w },
+                blackout: { x: ctx.u.blackout.value.x, w: ctx.u.blackout.value.w },
                 debugView: ctx.u.debugView.value,
                 xraySplit: ctx.u.xraySplit.value,
                 waterLevel: ctx.u.waterLevel.value,
@@ -168,7 +170,7 @@ function createDriver(page, options, passName) {
                 profiler: ctx.api.profiler ? { visible: ctx.api.profiler.visible } : null,
                 enemies: (ctx.api.enemies?.list ?? []).map((view) => ({
                     id: view.id,
-                    hp: view.hp,
+                    alive: view.alive,
                     x: view.pos?.x,
                     y: view.pos?.y,
                     z: view.pos?.z,
@@ -239,7 +241,7 @@ function createDriver(page, options, passName) {
         return now
     }
 
-    /** Turn by dragging with the right button (left would fire). Positive yaw turns left, as in player.js. */
+    /** Turn by dragging with the right button. Positive yaw turns left, as in player.js. */
     async function look(yawRad, pitchRad = 0) {
         let px = -yawRad / LOOK_RAD_PER_PX
         let py = -pitchRad / LOOK_RAD_PER_PX
@@ -279,7 +281,7 @@ function createDriver(page, options, passName) {
     }
 
     /** Walk to a point on the floor plan with W held, re-aiming as it goes. Returns true if it got there. */
-    async function walkTo(x, z, { tolM = 0.5, maxFrames = 400, sprint = true } = {}) {
+    async function walkTo(x, z, { tolM = 0.5, maxFrames = 400, sprint = true, stride = 30 } = {}) {
         let frames = 0
         let reached = false
         while (frames < maxFrames) {
@@ -301,7 +303,7 @@ function createDriver(page, options, passName) {
             await page.keyboard.down('KeyW')
             // 0.21 m a frame walking (4.2 m/s at the 1/20 s frame cap): stop a little short and look again.
             const speedM = sprint ? 0.32 : 0.21
-            const n = Math.max(1, Math.min(30, Math.floor((dist - tolM) / speedM)))
+            const n = Math.max(1, Math.min(stride, Math.floor((dist - tolM) / speedM)))
             await waitFrames(n)
             await page.keyboard.up('KeyW')
             frames += n
@@ -318,16 +320,7 @@ function createDriver(page, options, passName) {
         if (frames > 1) await waitFrames(frames - 1)
     }
 
-    /** Hold the left button over the view for some frames. */
-    async function fire(frames) {
-        await page.mouse.move(Math.round(options.width / 2), Math.round(options.height / 2))
-        await page.mouse.down({ button: 'left' })
-        await waitFrames(frames)
-        await page.mouse.up({ button: 'left' })
-        await waitFrames(1)
-    }
-
-    return { page, problems, notes, snapshot, waitFrames, shot, check, look, aimAt, walkTo, tap, fire }
+    return { page, problems, notes, snapshot, waitFrames, shot, check, look, aimAt, walkTo, tap }
 }
 
 async function bootPass(browser, baseUrl, query, options, passName) {
@@ -351,23 +344,21 @@ async function waitBooted(driver) {
     })
     const booted = await page.evaluate(() => window.__booted === true)
     if (!booted) throw new Error('the demo showed its fatal screen instead of booting')
-    // Count what the shots do, from the events the rest of the game hears.
+    // Count what happens, from the events the rest of the game hears.
     await page.evaluate(() => {
         const ctx = window.__ctx
-        const smoke = { shot: 0, impact: 0, kinds: {}, step: 0, surfaces: {}, reload: 0, hurt: 0, alerts: 0 }
+        const smoke = { step: 0, surfaces: {}, hurt: 0, alerts: 0, cues: [], arcs: [], objectives: 0, captions: 0 }
         window.__smoke = smoke
-        ctx.events.on('shot', () => smoke.shot++)
-        ctx.events.on('impact', (e) => {
-            smoke.impact++
-            smoke.kinds[e?.kind] = (smoke.kinds[e?.kind] ?? 0) + 1
-        })
         ctx.events.on('step', (e) => {
             smoke.step++
             smoke.surfaces[e?.surface] = (smoke.surfaces[e?.surface] ?? 0) + 1
         })
-        ctx.events.on('reload', () => smoke.reload++)
         ctx.events.on('player:hurt', () => smoke.hurt++)
         ctx.events.on('enemy:alert', () => smoke.alerts++)
+        ctx.events.on('cue', (e) => smoke.cues.push(e?.name))
+        ctx.events.on('arc', (e) => smoke.arcs.push(e?.phase))
+        ctx.events.on('objective', () => smoke.objectives++)
+        ctx.events.on('caption', () => smoke.captions++)
     })
 }
 
@@ -417,27 +408,7 @@ async function stepsWalkAndTurn(driver) {
     await shot('catwalk')
 }
 
-async function stepsShoot(driver, label, aim, expectKinds) {
-    const { check, fire, aimAt } = driver
-    const before = await driver.snapshot()
-    await aimAt(aim[0], aim[1], aim[2], true)
-    await fire(5)
-    return check(label, (now, fail) => {
-        const shots = now.smoke.shot - before.smoke.shot
-        const impacts = now.smoke.impact - before.smoke.impact
-        if (shots < 1) fail('holding the left button fired no shot (no "shot" event)')
-        if (impacts < 1) fail('no "impact" event')
-        if (now.weapon && now.weapon.shots - before.weapon.shots !== shots)
-            fail('weapon.shots and the event count differ')
-        if (expectKinds) {
-            let got = 0
-            for (const kind of expectKinds) got += (now.smoke.kinds[kind] ?? 0) - (before.smoke.kinds[kind] ?? 0)
-            if (got < 1) fail(`expected an impact on ${expectKinds.join('/')}, got ${JSON.stringify(now.smoke.kinds)}`)
-        }
-    })
-}
-
-/** The long pass: every panel from the landing, then the stair into the water, the shots and the tier keys. */
+/** The long pass: every panel from the landing, then the stair into the water, the aisle and the tier keys. */
 async function fullPass(driver, options) {
     const { page, check, waitFrames, shot, walkTo, tap } = driver
     await stepsEnter(driver, options)
@@ -446,19 +417,7 @@ async function fullPass(driver, options) {
     const layout = await page.evaluate(() => ({
         path: window.__ctx.layout.path.map((p) => [p.x ?? p[0], p.y ?? p[1], p.z ?? p[2]]),
         waterLevel: window.__ctx.layout.hall.waterLevel,
-        pillars: window.__ctx.layout.pillars.map((p) => p.pos),
     }))
-    const nearestPillar = (me) =>
-        layout.pillars
-            .map((pos) => ({ pos, d: Math.hypot(pos[0] - me.x, pos[2] - me.z) }))
-            .filter((entry) => entry.pos[2] < me.z - 4)
-            .sort((a, b) => a.d - b.d)[0].pos
-
-    // --- From the landing: a pillar, over the rail --------------------------------------------------------------
-    const landing = (await driver.snapshot()).player
-    const pillar = nearestPillar(landing)
-    await stepsShoot(driver, 'fire at a pillar', [pillar[0], landing.y + 4, pillar[2]], SOLID_KINDS)
-    await shot('fire-pillar')
     if (options.from !== 'stairs') await stepsPanels(driver, options)
 
     // --- The entry stair, from layout.path: along the landing, flight A east, the mid landing, flight B south ---
@@ -479,28 +438,10 @@ async function fullPass(driver, options) {
         if (!(now.smoke.surfaces.concrete > 0))
             fail(`no concrete footstep event: ${JSON.stringify(now.smoke.surfaces)}`)
         if (now.player.health < 100 && now.smoke.hurt === 0) fail('health dropped with no player:hurt event')
+        if (now.director && now.director.phase !== 'wade') fail(`in the water the phase is "${now.director.phase}"`)
+        if (now.director && !now.smoke.arcs.includes('arrive')) fail('no "arc" event for the arrival')
     })
-
-    // --- Shooting from the water ----------------------------------------------------------------------------------
-    const me = wade.player
-    await stepsShoot(driver, 'fire at the water', [me.x - 3, layout.waterLevel, me.z - 5], ['water'])
-    await shot('fire-water')
-
-    const drones = (await driver.snapshot()).enemies.filter((drone) => Number.isFinite(drone.x) && drone.hp > 0)
-    if (drones.length === 0) driver.notes.push('no live Lamplighter to shoot at (enemies feature absent?)')
-    else {
-        const p = (await driver.snapshot()).player
-        const near = drones.sort((a, b) => Math.hypot(a.x - p.x, a.z - p.z) - Math.hypot(b.x - p.x, b.z - p.z))[0]
-        const beforeKinds = (await driver.snapshot()).smoke.kinds.enemy ?? 0
-        // Two volleys, re-aimed in between: the drone moves.
-        await stepsShoot(driver, 'fire toward a Lamplighter', [near.x, near.y, near.z], null)
-        const again = (await driver.snapshot()).enemies.find((drone) => drone.id === near.id) ?? near
-        const after = await stepsShoot(driver, 'fire toward it again', [again.x, again.y, again.z], null)
-        const hits = (after.smoke.kinds.enemy ?? 0) - beforeKinds
-        const range = Math.hypot(near.x - p.x, near.z - p.z).toFixed(0)
-        driver.notes.push(`Lamplighter ${near.id} at ${range} m: ${hits} hit(s), ${after.smoke.alerts} alert event(s)`)
-        await shot('fire-lamplighter')
-    }
+    if (!wade) return
 
     // --- On down the hero aisle until the asked game time is played -------------------------------------------
     const last = await driver.snapshot()
@@ -513,11 +454,14 @@ async function fullPass(driver, options) {
     if (endFrame > last.frame) await shot('aisle')
     const end = await check('played to the end', (now, fail) => {
         if (now.player.dead) fail('the player is dead')
+        if (now.director && now.smoke.objectives < 1) fail('nobody was told where to go (no "objective" event)')
+        if (now.director && now.smoke.captions < 1) fail('nothing was said (no "caption" event)')
+        if (now.director && !(now.waterLevel > layout.waterLevel + 0.01)) fail('the water has not started to rise')
     })
     driver.notes.push(
         `ended at t = ${end.t.toFixed(1)} s, frame ${end.frame}, health ${Math.round(end.player.health)}, scale ` +
-            `${end.renderScale}, shots ${end.smoke.shot}, impacts ${JSON.stringify(end.smoke.kinds)}, steps ` +
-            `${JSON.stringify(end.smoke.surfaces)}, hurt ${end.smoke.hurt}`,
+            `${end.renderScale}, water ${end.waterLevel.toFixed(2)} m, steps ${JSON.stringify(end.smoke.surfaces)}, ` +
+            `alerts ${end.smoke.alerts}, hurt ${end.smoke.hurt}`,
     )
 
     // --- Tier keys: with the profiler open, 1 is this tier (no reload) and 2 reloads as high --------------------
@@ -536,18 +480,9 @@ async function fullPass(driver, options) {
         )
 }
 
-/** Reload, flashlight, X-ray, profiler, photo mode and pause, standing still. */
+/** The lamp, X-ray, profiler, photo mode and pause, standing still. */
 async function stepsPanels(driver, options) {
     const { page, check, waitFrames, shot, tap } = driver
-    // --- Reload: it takes 1.55 s of game time, and the flashlight and the panels are tried while it runs --------
-    const beforeReload = await driver.snapshot()
-    await tap('KeyR', 2)
-    const reloadStart = await check('reload starts (R)', (now, fail) => {
-        if (beforeReload.weapon.ammo >= 12) fail('the clip was already full; the test fired nothing')
-        if (!now.weapon.reloading) fail('R did not start a reload')
-        if (now.smoke.reload <= beforeReload.smoke.reload) fail('no "reload" event')
-    })
-
     await tap('KeyF', 2)
     await check('flashlight on (F)', (now, fail) => {
         if (now.flashlight !== 1) fail(`ctx.u.flashlight is ${now.flashlight}`)
@@ -567,14 +502,6 @@ async function stepsPanels(driver, options) {
     await page.waitForTimeout(600)
     await waitFrames(1)
     await shot('profiler')
-
-    const midReload = await driver.snapshot()
-    const reloadFrames = Math.ceil((reloadStart.t + 1.7 - midReload.t) / 0.05)
-    if (reloadFrames > 0) await waitFrames(reloadFrames)
-    await check('reload ends', (now, fail) => {
-        if (now.weapon.reloading) fail('still reloading 1.7 s after it started')
-        if (now.weapon.ammo !== 12) fail(`ammo after the reload is ${now.weapon.ammo}`)
-    })
 
     await stepsPhoto(driver, options)
     await stepsPause(driver)
@@ -651,7 +578,6 @@ async function stepsPhoto(driver, options) {
     await page.keyboard.up('KeyS')
     await check('photo mode holds time', (now, fail) => {
         if (now.t !== entered.t) fail(`ctx.time.t moved in photo mode: ${entered.t} -> ${now.t}`)
-        if (now.smoke.shot !== entered.smoke.shot) fail('the weapon fired in photo mode')
         const flew = Math.hypot(
             now.camera.x - entered.camera.x,
             now.camera.y - entered.camera.y,
@@ -690,19 +616,11 @@ async function stepsPause(driver) {
     })
 }
 
-/** The short pass: enter, walk, turn, fire, reload, flashlight; with `panels` also photo mode and the panels. */
+/** The short pass: enter, walk, turn, the lamp; with `panels` also photo mode and the panels. */
 async function shortPass(driver, options, { panels }) {
-    const { check, shot, tap, waitFrames } = driver
+    const { check, shot, tap } = driver
     await stepsEnter(driver, options)
     await stepsWalkAndTurn(driver)
-    const me = (await driver.snapshot()).player
-    // Over the rail at the pillar row ahead.
-    await stepsShoot(driver, 'fire at a pillar', [14, me.y + 4, 73.5], SOLID_KINDS)
-    await shot('fire')
-    await tap('KeyR', 2)
-    const reloadStart = await check('reload starts (R)', (now, fail) => {
-        if (!now.weapon.reloading) fail('R did not start a reload')
-    })
     await tap('KeyF', 2)
     await check('flashlight on (F)', (now, fail) => {
         if (now.flashlight !== 1) fail(`ctx.u.flashlight is ${now.flashlight}`)
@@ -718,13 +636,77 @@ async function shortPass(driver, options, { panels }) {
         await shot('panels')
         await tap('KeyX', 2)
     }
-    const mid = await driver.snapshot()
-    const reloadFrames = Math.ceil((reloadStart.t + 1.7 - mid.t) / 0.05)
-    if (reloadFrames > 0) await waitFrames(reloadFrames)
-    await check('reload ends', (now, fail) => {
-        if (now.weapon.ammo !== 12) fail(`ammo after the reload is ${now.weapon.ammo}`)
-    })
     if (panels) await stepsPhoto(driver, options)
+}
+
+/**
+ * The second half of the three minutes, from where the outfall gives way: sprint to the lift with the bore behind,
+ * ride out of the hall, wait for the dawn and the closing card. ?warp makes it short enough to play here.
+ */
+async function arcPass(driver, options) {
+    const { page, check, waitFrames, shot, walkTo } = driver
+    await stepsEnter(driver, options)
+    const lift = await page.evaluate(() => window.__ctx.layout.lift.pos)
+    await waitFrames(40)
+    await shot('burst')
+    const burst = await check('the outfall gives way', (now, fail) => {
+        if (now.director?.phase !== 'run') fail(`the phase is "${now.director?.phase}", not "run"`)
+        if (!now.smoke.cues.includes('burst')) fail('no "burst" cue')
+        if (!(now.bore.w > 0)) fail('no bore on the water (ctx.u.bore.w)')
+        if (!(now.blackout.x > 0)) fail('the lamps are not out (ctx.u.blackout.x)')
+    })
+    if (!burst) return
+    // Round the island on the hero aisle, up the aisle, then east to the lift. Long strides: the bore does not wait.
+    const route = [[7, -30], [1.9, -27], [1.9, -15], [7, -11], [7, lift[2]], [lift[0] - 5, lift[2]], [lift[0], lift[2]]]
+    let reached = true
+    for (const [x, z] of route) {
+        reached = await walkTo(x, z, { tolM: 0.9, maxFrames: 900, stride: 60 })
+        if ((await driver.snapshot()).director?.phase !== 'run') break
+        if (!reached) break
+    }
+    await shot('lift')
+    const boarded = await check('to the lift', (now, fail) => {
+        if (now.director?.phase !== 'ride') fail(`at the lift the phase is "${now.director?.phase}", not "ride"`)
+        if (!now.smoke.cues.includes('board')) fail('no "board" cue')
+        if (now.player.dead) fail('the player is dead')
+    })
+    driver.notes.push(
+        `the run: ${boarded ? (boarded.t - burst.t).toFixed(1) : 'n/a'} s from the burst to the lift, caught by the ` +
+            `bore: ${boarded?.smoke.cues.includes('caught') ? 'yes' : 'no'}, drones swept: ` +
+            `${boarded ? boarded.enemies.filter((drone) => drone.alive === false).length : 'n/a'}`,
+    )
+    if (!boarded || boarded.director?.phase !== 'ride') return
+
+    // The ride: the deck carries the player out of the hall, and the water comes up the shaft after it.
+    await waitFrames(150)
+    await shot('ride')
+    await check('riding up', (now, fail) => {
+        if (!(now.player.y > boarded.player.y + 4)) fail(`the lift has not carried the player: y = ${now.player.y}`)
+        if (!(now.waterLevel > burst.waterLevel + 2)) fail(`the water is not following: ${now.waterLevel} m`)
+        if (Math.hypot(now.player.x - lift[0], now.player.z - lift[2]) > 3) fail('the player left the deck')
+    })
+    let ended = null
+    for (let i = 0; i < 40 && !ended; i++) {
+        await waitFrames(60)
+        const now = await driver.snapshot()
+        if (now.director?.ended) ended = now
+        if (i === 4) await shot('top')
+    }
+    // The card fades in over wall time.
+    await page.waitForTimeout(1500)
+    await shot('end')
+    const card = await page.evaluate(() => {
+        const el = document.querySelector('.tw-end')
+        return el ? { on: el.classList.contains('tw-on'), text: el.textContent.trim().slice(0, 80) } : null
+    })
+    await check('dawn and the closing card', (now, fail) => {
+        if (!ended) fail(`the arc did not end; the phase is "${now.director?.phase}"`)
+        if (!now.smoke.arcs.includes('dawn')) fail('no "arc" event for the dawn')
+        if (!now.smoke.cues.includes('top')) fail('the lift never reached the top (no "top" cue)')
+        if (!(now.player.y > 20)) fail(`the player is not on the sea wall: y = ${now.player.y}`)
+        if (!card?.on) fail(`the closing card is not showing: ${JSON.stringify(card)}`)
+    })
+    driver.notes.push(`ended at t = ${ended?.t.toFixed(1) ?? 'n/a'} s; cues: ${(ended ?? burst).smoke.cues.join(' ')}`)
 }
 
 async function main() {
@@ -805,6 +787,18 @@ async function main() {
                 'high',
             )
             await run('high', driver, () => shortPass(driver, options, { panels: false }))
+            await driver.page.close().catch(() => {})
+        }
+        if (want('arc')) {
+            console.log('pass arc: tier low on WebGPU, from the burst to the closing card')
+            const driver = await bootPass(
+                browser,
+                baseUrl,
+                `tier=low&nolock=1&arc=run&warp=4${options.query ? `&${options.query}` : ''}`,
+                options,
+                'arc',
+            )
+            await run('arc', driver, () => arcPass(driver, options))
             await driver.page.close().catch(() => {})
         }
     } finally {
