@@ -25,6 +25,7 @@
 //     shake(amount)            add trauma (0..1); see the shake budget in the art direction
 //     kick(pitchRad, yawRad)   recoil: a sprung camera kick that returns by itself
 //     impulse(x, y, z)         a shove in m/s (knockback, the surge)
+//     setCurrent(x, z)         the current that carries a swimmer, m/s (the flood); 0, 0 takes it away
 //     setFov(deg)              base field of view (the sprint kick is added on top); pass null to restore
 //     settings                 { sensitivity, bob, shake, reducedMotion } live, for an options panel
 //   }
@@ -357,12 +358,15 @@ export function simulateBody(b, grid, cmd, dt, waterLevel = -Infinity, floorY = 
     const speed = cmd.speed * (b.swimming ? 0.5 : wadeFactor(depth)) * (crouched && b.onGround ? 0.5 : 1)
     if (b.onGround || b.swimming || wishing) {
         const rate = (b.onGround || b.swimming ? (wishing ? ACCEL : FRICTION) : AIR_ACCEL) * dt
-        const dx = cmd.wishX * speed - b.vx
-        const dz = cmd.wishZ * speed - b.vz
+        // A swimmer goes with the water as well: the current of the flood (api.setCurrent).
+        const wantX = cmd.wishX * speed + (b.swimming ? (b.currentX ?? 0) : 0)
+        const wantZ = cmd.wishZ * speed + (b.swimming ? (b.currentZ ?? 0) : 0)
+        const dx = wantX - b.vx
+        const dz = wantZ - b.vz
         const d = Math.hypot(dx, dz)
         if (d <= rate) {
-            b.vx = cmd.wishX * speed
-            b.vz = cmd.wishZ * speed
+            b.vx = wantX
+            b.vz = wantZ
         } else {
             b.vx += (dx / d) * rate
             b.vz += (dz / d) * rate
@@ -644,6 +648,13 @@ export const feature = {
             get yaw() {
                 return s.yaw
             },
+            /** For the director's slow turn on the lift; anything else that wants a heading uses teleport. */
+            set yaw(value) {
+                if (!Number.isFinite(value)) return
+                s.yaw = value
+                if (s.yaw > Math.PI) s.yaw -= Math.PI * 2
+                else if (s.yaw < -Math.PI) s.yaw += Math.PI * 2
+            },
             get pitch() {
                 return s.pitch
             },
@@ -735,6 +746,11 @@ export const feature = {
                 b.vy += y
                 b.vz += z
                 if (y > 0) b.onGround = false
+            },
+            /** The current a swimmer is carried by, m/s. Whoever sets it takes it away again. */
+            setCurrent(x = 0, z = 0) {
+                s.body.currentX = Number.isFinite(x) ? x : 0
+                s.body.currentZ = Number.isFinite(z) ? z : 0
             },
             kick(pitchRad = 0, yawRad = 0) {
                 // An impulse into the recoil springs: they peak at the asked angle, then return.
@@ -909,7 +925,8 @@ export const feature = {
 
         // --- Body ---
         refreshGrid(ctx, s)
-        const waterLevel = ctx.u?.waterLevel?.value ?? -Infinity
+        // The surface where the body stands: the bore is a step in it (src/sim/flood.js).
+        const waterLevel = ctx.flood?.levelAt?.(b.x, b.z) ?? ctx.u?.waterLevel?.value ?? -Infinity
         const beforeX = b.x
         const beforeZ = b.z
         // With no level at all the spawn height is the floor, so a preview without the world still walks.
@@ -945,7 +962,8 @@ export const feature = {
             }
             // Water breaks a fall; dry concrete does not.
             const hurtFrom = FALL_HURT_M_S + (surface === 'water' ? 3 : 0)
-            if (b.landed > hurtFrom) ctx.api.player.damage((b.landed - hurtFrom) * 8, null)
+            // A hard landing hurts and shows; nothing in this hall kills.
+            if (b.landed > hurtFrom) ctx.api.player.damage(Math.min((b.landed - hurtFrom) * 8, s.health - 1), null)
         }
         if (b.onGround && movedM > 0) {
             // Stride length grows with speed: 2.6 steps a second walking, 3.6 sprinting.

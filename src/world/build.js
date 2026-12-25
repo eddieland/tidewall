@@ -924,7 +924,7 @@ export const feature = {
             )
             // Painted, not galvanized: bright zinc in the foreground of the entry shot pulls the eye off the aisle.
             if (rails.length > 0) addMesh('hall-railings', mergeGeos(rails), mat('metal-painted'), { cast: false })
-            // Rails stop the player but not a bullet: a thin box per level leg, flagged so weapons can skip it.
+            // Rails stop the player but not a ray: a thin box per level leg, flagged so a raycast can skip it.
             for (const r of layout.rails ?? []) {
                 for (let i = 0; i + 1 < r.points.length; i++) {
                     const a = r.points[i]
@@ -1153,17 +1153,59 @@ export const feature = {
                 ref: l,
             }
             boxes.push(box)
+            // The cage: four walls that ride with the deck and are solid only while it moves (setCage), so nobody
+            // steps off a moving lift. Three of them stand where the frame has rails; the fourth closes the
+            // boarding side.
+            const CAGE_M = 2.6
+            let cageUpToY = 0
+            const wall = 0.12
+            const cage = [
+                [-half[0], -half[2], -half[0] + wall, half[2]],
+                [half[0] - wall, -half[2], half[0], half[2]],
+                [-half[0], -half[2], half[0], -half[2] + wall],
+                [-half[0], half[2] - wall, half[0], half[2]],
+            ].map(([x0, z0, x1, z1], i) => {
+                const side = {
+                    id: `${l.id ?? 'lift'}-cage-${i + 1}`,
+                    min: [l.pos[0] + x0, l.pos[1] + half[1], l.pos[2] + z0],
+                    max: [l.pos[0] + x1, l.pos[1] + half[1] + CAGE_M, l.pos[2] + z1],
+                    kind: 'metal',
+                    solidKind: 'frame',
+                    dynamic: true,
+                    enabled: false,
+                    ref: l,
+                }
+                boxes.push(side)
+                return side
+            })
             dynamic.lift = group
             liftApi = {
                 group,
                 platform,
                 frame,
                 box,
-                /** Move the deck so its top is at `topY`; the collider follows. */
+                cage,
+                /** Move the deck so its top is at `topY`; the colliders follow. */
                 setTopY(topY) {
                     group.position.y = topY - half[1]
                     box.min[1] = topY - l.size[1]
                     box.max[1] = topY
+                    for (let i = 0; i < cage.length; i++) {
+                        cage[i].min[1] = topY
+                        cage[i].max[1] = Math.max(topY + CAGE_M, cageUpToY)
+                    }
+                },
+                /**
+                 * Close (or open) the cage around the deck. `upToY` makes it at least that high in the world, for
+                 * someone afloat over a deck the water has covered: the deck comes up under them, and until it
+                 * does they must not drift out.
+                 */
+                setCage(on, upToY = 0) {
+                    cageUpToY = on === true && Number.isFinite(upToY) ? upToY : 0
+                    for (let i = 0; i < cage.length; i++) {
+                        cage[i].enabled = on === true
+                        cage[i].max[1] = Math.max(cage[i].min[1] + CAGE_M, cageUpToY)
+                    }
                 },
             }
         }

@@ -15,6 +15,8 @@
 import { float, texture3D, uniform, vec3 } from 'three/tsl'
 import * as THREE from 'three/webgpu'
 
+import { lampPowerNode } from '../sim/flood.js'
+
 /**
  * Scene units: a white surface 3 m from a sodium lamp of layout intensity 1 reads 1.0 (NOTES.md "Light units").
  * "Reads" is luminance: the layout's sodium color (1, 0.32, 0.04) has a luminance of 0.44, so every lamp color is
@@ -613,9 +615,11 @@ export async function createLightGrid(ctx) {
 
     const toUvw = (posW) => posW.sub(uMin).mul(uInvSize)
     // Level 0 on purpose: there are no mips, and an explicit level is legal inside loops and in the vertex stage.
-    const tapIrradiance = (uvw) => {
+    // The lamps are baked, but their power is not: the flood model says which of them still burn at this place
+    // (src/sim/flood.js), so a row can go dark without a second texture. The storm channel is daylight's own.
+    const tapIrradiance = (uvw, posW) => {
         const texel = texture3D(irradianceTex, uvw).level(0)
-        return texel.rgb.add(uStorm.mul(texel.a)).mul(uGain)
+        return texel.rgb.mul(lampPowerNode(ctx, posW)).add(uStorm.mul(texel.a)).mul(uGain)
     }
 
     const scratch = [0, 0, 0]
@@ -629,13 +633,13 @@ export async function createLightGrid(ctx) {
         sample(posW, nrmW) {
             const uvw = toUvw(nrmW ? posW.add(vec3(nrmW).mul(biasM)) : posW)
             return {
-                irradiance: tapIrradiance(uvw),
+                irradiance: tapIrradiance(uvw, posW),
                 dir: texture3D(directionTex, uvw).level(0).xyz.mul(2).sub(1),
             }
         },
         /** Isotropic irradiance for the fog march and for particles: one tap, legal inside a Loop. */
         sampleFog(posW) {
-            return tapIrradiance(toUvw(posW))
+            return tapIrradiance(toUvw(posW), posW)
         },
         /**
          * The lamp light at a point, on the CPU (trilinear, storm channel left out). Returns a shared scratch

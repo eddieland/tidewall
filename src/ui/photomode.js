@@ -12,7 +12,7 @@
 // grid only with thirds=1, so a judged frame stays clean.
 //
 // The camera is written after the player's update (photomode sits later in the registry), so a player that does
-// not yet read ctx.api.photomode.active cannot fight it. By convention the HUD and the weapon hide while
+// not yet read ctx.api.photomode.active cannot fight it. By convention the HUD hides while
 // ctx.api.photomode.active is true; the 'photomode' event ({ active }) fires on every change.
 //
 // This file also exports the instrument-panel DOM kit (ensurePanelStyle, el, makePanel, makeSlider, makeSwitch,
@@ -774,7 +774,7 @@ export const feature = {
         S.bootEnter = ctx.params.get('photo') === '1'
 
         ctx.api.photomode = {
-            /** True while photo mode owns the camera. The HUD and the weapon hide while it is. */
+            /** True while photo mode owns the camera. The HUD hides while it is. */
             get active() {
                 return S.active
             },

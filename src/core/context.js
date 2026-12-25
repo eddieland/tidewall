@@ -8,6 +8,7 @@ import * as THREE from 'three/webgpu'
 import { createEvents } from './events.js'
 import { createInput } from './input.js'
 import { createRng } from './rng.js'
+import { boreBehindM, lampPowerAt, waterLevelAt } from '../sim/flood.js'
 
 /** Counters and logs for everything that went wrong without stopping the frame. Created before the renderer. */
 export function createHealth() {
@@ -108,6 +109,9 @@ function createUniforms(layout) {
         fogDensity: uniform(0.006),
         exposure: uniform(1),
         surge: uniform(0),
+        // The flood (src/sim/flood.js): the bore that crosses the hall, and which lamps still have power.
+        bore: uniform(new THREE.Vector4(-1000, 0, 0, 0)),
+        blackout: uniform(new THREE.Vector4(-1000, 2, 0, 1)),
         playerPos: uniform(new THREE.Vector3()),
         flashlight: uniform(0),
         debugView: uniform(0, 'int'),
@@ -167,6 +171,12 @@ export function createContext({ renderer, canvas, backend, caps, tier, params, h
         renderFrame: () => renderer.render(scene, camera),
         /** The feature registry, set by main.js: list(), get(id), setEnabled(id, on). */
         features: null,
+    }
+    /** The flood on the CPU (src/sim/flood.js): water height, meters behind the bore, lamp power, at a point. */
+    ctx.flood = {
+        levelAt: (x, z) => waterLevelAt(ctx, x, z),
+        behindBore: (x, z) => boreBehindM(ctx, x, z),
+        lampPowerAt: (x, z) => lampPowerAt(ctx, x, z),
     }
     return ctx
 }

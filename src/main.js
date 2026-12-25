@@ -6,6 +6,8 @@
 //   scale=0.5            override ctx.renderScale            timestamps=0         no GPU timestamp queries
 //   prepare=0|<ms>       leave compiling the shaders to the first frame, or limit the step ahead of it
 //   touch=1|0            on-screen controls on or off, whatever the device looks like
+//   arc=turn|run|ride|dawn   start at that beat of the three minutes (game/director.js)
+//   warp=N               N sim steps of 1/30 s per drawn frame (tests on a software adapter; 1 to 16)
 //   shot=name            start the camera at a shot from world/shots.js
 //   capture=1            capture mode: fixed 1/30 s step, time starts at the shot's t, camera pinned to the shot,
 //                        after frames=N (default 4) frames sets window.__captureReady and window.__stats
@@ -249,6 +251,7 @@ async function boot() {
     }
 
     const captureFrames = Math.max(1, Number.parseInt(params.get('frames') ?? '4', 10) || 4)
+    const warp = capture ? 1 : Math.min(16, Math.max(1, Number.parseInt(params.get('warp') ?? '1', 10) || 1))
     let rendered = 0
     let lastMs = -1
 
@@ -264,16 +267,22 @@ async function boot() {
         renderer.setMRT(null)
 
         const time = ctx.time
-        // Photo mode pauses or slows the sim with time.scale; time.realDt keeps its own camera moving.
-        time.realDt = dt
-        dt *= time.scale ?? 1
-        time.dt = dt
-        time.t += dt
-        time.frame++
-        ctx.u.time.value = time.t
+        // ?warp=N: N steps of 1/30 s for each frame drawn, for a test that plays the whole arc on a slow machine.
+        if (warp > 1) dt = CAPTURE_DT
+        for (let step = 0; step < warp; step++) {
+            // Photo mode pauses or slows the sim with time.scale; time.realDt keeps its own camera moving.
+            time.realDt = dt
+            const simDt = dt * (time.scale ?? 1)
+            time.dt = simDt
+            time.t += simDt
+            time.frame++
+            ctx.u.time.value = time.t
 
-        ctx.gamepad?.poll(time.realDt)
-        features.update(dt)
+            ctx.gamepad?.poll(time.realDt)
+            features.update(simDt)
+            // A key press is one step's event, not N.
+            if (step < warp - 1) ctx.input.endFrame()
+        }
 
         // The shot owns the camera in a capture, whatever the player feature did this frame.
         if (capture && shot) applyShot(camera, shot)

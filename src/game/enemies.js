@@ -5,20 +5,20 @@
 // behind. Dark wet metal with brass trims; the only color is the eye (pale cyan on patrol, magenta-red on alert)
 // and a faint magenta inspection glow in the lantern (#FF2BD6, reserved for enemies in art-direction.md).
 //
-// Draw calls for all five: cap+body, ring, eye, cables (four InstancedMesh of one metal), one additive mesh for
-// the water pools and lens flares, one for the bolts. No real lights: the searchlight is a volumetric cone
+// Draw calls for all five: cap+body, ring, eye, cables (four InstancedMesh of one metal) and one additive mesh for
+// the water pools and lens flares. No real lights: the searchlight is a volumetric cone
 // (ctx.api.volumetrics.addLight), an emissive lens, a flare and a lit pool where the beam lands.
 //
-// Behavior: patrol (bob, slow sweep) -> suspicion fills while the player is in the cone with line of sight ->
-// alert (rise, beam snaps to the player, 'enemy:alert') -> wind up and fire slow bolts -> search when the player
-// is lost -> back to patrol. Damage flinches and sparks; death flares the eye, flashes, tumbles into the water
-// with a big impulse and splash ('enemy:death').
+// Behavior: they are witnesses, not opponents. patrol (bob, slow sweep) -> suspicion fills while the player is in
+// the cone with line of sight -> alert (rise, the beam snaps to the player and holds them for a few seconds,
+// 'enemy:alert': the director gives it a line to say) -> search -> back to patrol, and it has seen enough for a
+// while. watch(pos) turns every eye on one place (the pump, when it stops). The bore takes each one as it passes:
+// the eye flares, it tumbles into the wave with a big impulse and splash ('enemy:death').
 //
-//   ctx.api.enemies.raycast(origin, dir, maxDist) -> { t, point, normal, id, index, weak } | null   (reused object)
-//   ctx.api.enemies.damage(id | index, amount, pos) -> true when that hit killed it
-//   ctx.api.enemies.list     [{ id, index, pos, eye, state, hp, alive }]  (live views; read, do not write)
+//   ctx.api.enemies.list     [{ id, index, pos, eye, state, alive }]  (live views; read, do not write)
 //   ctx.api.enemies.alive()  how many still fly
-//   ctx.api.enemies.alert(id | index | null, pos)   make one (or all) hunt toward pos
+//   ctx.api.enemies.alert(id | index | null, pos)   make one (or all) look toward pos
+//   ctx.api.enemies.watch(pos | null)               every eye holds on pos; null lets them go
 //
 //   ?ll=alert | dying | dead | live   preview states for captures (in capture mode they do not hunt otherwise)
 
@@ -34,7 +34,6 @@ const DYING = 3
 const DEAD = 4
 const STATE_NAMES = ['patrol', 'alert', 'search', 'dying', 'dead']
 
-const HP = 100
 // The geometry is modeled at 1:1 (ring 2.4 m across) and drawn at SCALE: big enough to read at 60 m in fog.
 const SCALE = 1.2
 const EYE_DROP_M = 1.02 * SCALE // eyeball center below the body origin
@@ -52,13 +51,9 @@ const NEAR_SENSE_M = 5
 const ALERT_RISE_M = 1.6
 const LOST_AFTER_S = 5
 const SEARCH_S = 7
-const WINDUP_S = 0.65
-const BOLT_COUNT = 12
-const BOLT_SPEED_MPS = 15
-const BOLT_LIFE_S = 4.5
-const BOLT_DAMAGE = 14
-const BOLT_HIT_RADIUS_M = 0.55
-const HEAR_SHOT_M = 38
+const ALERT_HOLD_S = 6 // it looks at what it found this long, then goes back to its round
+const SEEN_ENOUGH_S = 24 // ... and does not look again for this long
+const SWEPT_BEHIND_M = 1.2 // the bore takes a drone when its front is this far past it
 
 // Scene-linear colors. #FF2BD6 in linear light is about (1, 0.024, 0.67).
 const CYAN = [0.6, 0.9, 1.0]
@@ -450,24 +445,29 @@ const DEBRIS_DEATH = { speed: 7, spread: 2.6, life: 4 }
 const EMBER_DEATH = { speed: 2.5, spread: 3.1, life: 3 }
 const SPLASH_BIG = { speed: 8.5, spread: 0.7, life: 1.5, radius: 0.9 }
 const SPLASH_SMALL = { speed: 3.5, spread: 0.8, life: 0.7 }
-const SPARK_BOLT = { speed: 5, spread: 1.2, life: 0.5 }
 
 export const feature = {
     id: 'enemies',
     label: 'Lamplighters',
-    describe: 'Five hovering one-eyed drones: instanced procedural bodies, volumetric searchlights, bolts, AI',
+    describe: 'Five hovering one-eyed drones: instanced procedural bodies, volumetric searchlights, no weapons',
 
     async init(ctx) {
         const defs = (ctx.layout?.enemies ?? []).filter((e) => e?.kind === 'lamplighter' && e.path?.length >= 2)
         if (defs.length === 0) {
-            ctx.api.enemies = { raycast: () => null, damage: () => false, list: [], alive: () => 0, alert() {} }
+            ctx.api.enemies = { list: [], alive: () => 0, alert() {}, watch() {} }
             return
         }
         const count = Math.min(defs.length, PHASES.length)
         const preview = ctx.params?.get('ll') ?? ''
         // A capture is a portrait: they hold their patrol unless a preview state is asked for.
         const hunting = !ctx.capture || preview === 'live' || preview === 'alert'
-        const waterLevel = () => ctx.u?.waterLevel?.value ?? ctx.layout?.hall?.waterLevel ?? 0.55
+        const flood = ctx.flood ?? null
+        /** The water surface under a drone (the bore included), or the standing level with no position. */
+        const waterLevel = (p) =>
+            p && flood ? flood.levelAt(p.x, p.z) : (ctx.u?.waterLevel?.value ?? ctx.layout?.hall?.waterLevel ?? 0.55)
+        /** Where every eye is held (watch()), or null. */
+        let watching = null
+        const watchPos = new THREE.Vector3()
 
         // --- Per-instance shader state ---
         const eyeColors = Array.from({ length: count }, () => new THREE.Vector4())
@@ -528,15 +528,6 @@ export const feature = {
             fxMaterial.colorNode = fx.xyz.mul(soft.pow(2.2).mul(0.55).add(soft.pow(9).mul(fx.w)))
             fxMaterial.opacityNode = float(0)
         }
-        const boltMaterial = additiveMaterial('lamplighter-bolt')
-        {
-            const facing = normalView.z.abs().saturate()
-            boltMaterial.colorNode = vec3(HOT[0], HOT[1], HOT[2])
-                .mul(facing.pow(1.6).mul(26))
-                .add(vec3(1, 0.75, 0.9).mul(facing.pow(7).mul(46)))
-            boltMaterial.opacityNode = float(0)
-        }
-
         // --- Meshes ---
         const group = new THREE.Group()
         group.name = 'lamplighters'
@@ -559,11 +550,6 @@ export const feature = {
         const fxMesh = instanced('lamplighter-pools-flares', new THREE.PlaneGeometry(2, 2), fxMaterial, count * 2)
         fxMesh.receiveShadow = false
         fxMesh.renderOrder = 6
-        const boltGeometry = new THREE.SphereGeometry(1, 12, 8)
-        boltGeometry.name = 'lamplighter-bolt-geometry'
-        const boltMesh = instanced('lamplighter-bolts', boltGeometry, boltMaterial, BOLT_COUNT)
-        boltMesh.receiveShadow = false
-        boltMesh.renderOrder = 7
         ctx.scene.add(group)
 
         // --- Drones ---
@@ -579,7 +565,6 @@ export const feature = {
                 pos: null,
                 eye: null,
                 state: 'patrol',
-                hp: HP,
             }
             view.alive = true
             const drone = {
@@ -607,13 +592,11 @@ export const feature = {
                 rise: 0,
                 state: PATROL,
                 stateT: 0,
-                hp: HP,
                 suspicion: 0,
                 heat: 0, // 0 patrol color .. 1 alert color
                 lastSeen: new THREE.Vector3(),
                 lostT: 0,
-                fireT: 1,
-                windup: 0,
+                seenS: 0, // seconds until it will look at the player again
                 flinch: 0,
                 flinchVec: new THREE.Vector3(),
                 ringAngle: rng() * 6.283,
@@ -658,10 +641,6 @@ export const feature = {
             drones.push(drone)
             list.push(view)
         }
-
-        // --- Bolts: x, y, z, dx, dy, dz, life, age ---
-        const bolts = new Float32Array(BOLT_COUNT * 8)
-        let boltCursor = 0
 
         // --- Neighbors, each optional ---
         const audioOptions = { pos: new THREE.Vector3(), gain: 1, pitch: 1 }
@@ -708,7 +687,7 @@ export const feature = {
             index: 0,
             pos: new THREE.Vector3(),
             normal: new THREE.Vector3(),
-            kind: 'bolt',
+            kind: 'drone',
             power: 1,
         }
         const emit = (name, drone, pos, power = 1, normal = UP) => {
@@ -743,8 +722,6 @@ export const feature = {
             if (drone.state === ALERT) return
             setState(drone, ALERT)
             drone.suspicion = 1
-            drone.fireT = 1.1
-            drone.windup = 0
             play('lamplighter-alert', drone.pos, 1, 1)
             emit('enemy:alert', drone, drone.pos)
         }
@@ -752,8 +729,6 @@ export const feature = {
         function kill(drone, hitPos) {
             setState(drone, DYING)
             drone.view.alive = false
-            drone.hp = 0
-            drone.view.hp = 0
             const r = drone.rngSeed
             vA.copy(drone.pos).sub(hitPos ?? vTarget)
             vA.y = 0
@@ -767,7 +742,7 @@ export const feature = {
             const floor = raycastWorld(drone.pos, DOWN, 40)
             drone.floorY = floor ? floor.point.y : 0
             if (floor && floor.t < 1.2) drone.floorY = drone.pos.y - 1.2
-            drone.overWater = drone.floorY < waterLevel() - 0.05
+            drone.overWater = drone.floorY < waterLevel(drone.pos) - 0.05
             drone.sparkT = 0
             flash(drone.pos, MAGENTA, 4, 0.5)
             burst('sparks', drone.pos, UP, 180, SPARK_DEATH)
@@ -775,180 +750,6 @@ export const feature = {
             burst('embers', drone.pos, UP, 70, EMBER_DEATH)
             play('lamplighter-death', drone.pos, 1.2, 1)
             emit('enemy:death', drone, drone.pos, 1)
-        }
-
-        function damage(id, amount, pos) {
-            const drone = typeof id === 'number' ? drones[id] : drones.find((d) => d.id === id)
-            if (!drone || drone.state >= DYING) return false
-            let at = vD.copy(drone.eye)
-            if (pos && Number.isFinite(pos.x)) at = vD.set(pos.x, pos.y, pos.z)
-            else if (Array.isArray(pos) && Number.isFinite(pos[0])) at = vD.set(pos[0], pos[1], pos[2])
-            drone.hp -= Math.max(0, amount ?? 0)
-            drone.view.hp = Math.max(0, drone.hp)
-            drone.flinch = 1
-            drone.flinchVec.copy(drone.pos).sub(at)
-            if (drone.flinchVec.lengthSq() < 1e-6) drone.flinchVec.set(0, 0.2, 0)
-            drone.flinchVec.normalize().multiplyScalar(0.45)
-            drone.ringSpeed += 6
-            vA.copy(at).sub(drone.pos).normalize()
-            burst('sparks', at, vA, 28, SPARK_HIT)
-            play('lamplighter-ping', drone.pos, 0.9, 1.6)
-            if (drone.hp <= 0) {
-                kill(drone, at)
-                return true
-            }
-            goAlert(drone, vTarget)
-            return false
-        }
-
-        // --- Ray against the drones (body sphere and eye sphere; the eye is the weak point) ---
-        const rayHit = { t: 0, point: new THREE.Vector3(), normal: new THREE.Vector3(), id: '', index: -1, weak: false }
-        const raySphere = (ox, oy, oz, dx, dy, dz, c, radius, cy) => {
-            const lx = c.x - ox
-            const ly = cy - oy
-            const lz = c.z - oz
-            const along = lx * dx + ly * dy + lz * dz
-            const d2 = lx * lx + ly * ly + lz * lz - along * along
-            const r2 = radius * radius
-            if (d2 > r2) return -1
-            const half = Math.sqrt(r2 - d2)
-            if (along + half < 0) return -1
-            return Math.max(0, along - half)
-        }
-        function raycast(origin, dir, maxDist = Infinity) {
-            if (!origin || !dir) return null
-            // { x, y, z } like the colliders, or [x, y, z].
-            const ox = origin.x ?? origin[0]
-            const oy = origin.y ?? origin[1]
-            const oz = origin.z ?? origin[2]
-            const dx = dir.x ?? dir[0]
-            const dy = dir.y ?? dir[1]
-            const dz = dir.z ?? dir[2]
-            let best = maxDist
-            let found = null
-            let weak = false
-            for (let i = 0; i < drones.length; i++) {
-                const d = drones[i]
-                if (d.state >= DYING) continue
-                const tBody = raySphere(ox, oy, oz, dx, dy, dz, d.pos, BODY_RADIUS_M, d.pos.y + 0.1)
-                if (tBody >= 0 && tBody < best) {
-                    best = tBody
-                    found = d
-                    weak = false
-                }
-                // The eye hangs below the body sphere; a ray through both counts as the eye.
-                const tEye = raySphere(ox, oy, oz, dx, dy, dz, d.eye, EYE_RADIUS_M, d.eye.y)
-                if (tEye >= 0 && tEye < Math.min(maxDist, best + 0.25)) {
-                    best = Math.min(best, tEye)
-                    found = d
-                    weak = true
-                }
-            }
-            if (!found) return null
-            rayHit.t = best
-            rayHit.point.set(ox + dx * best, oy + dy * best, oz + dz * best)
-            rayHit.normal.copy(rayHit.point).sub(weak ? found.eye : found.pos)
-            if (rayHit.normal.lengthSq() < 1e-8) rayHit.normal.set(-dx, -dy, -dz)
-            rayHit.normal.normalize()
-            rayHit.id = found.id
-            rayHit.index = found.index
-            rayHit.weak = weak
-            return rayHit
-        }
-
-        // --- Bolts ---
-        function fireBolt(drone) {
-            const o = boltCursor * 8
-            boltCursor = (boltCursor + 1) % BOLT_COUNT
-            // Lead the target a little: enough to punish standing still or running straight, easy to sidestep.
-            const dist = vA.copy(vTarget).sub(drone.lens).length()
-            vA.copy(vTarget).addScaledVector(vTargetVel, (dist / BOLT_SPEED_MPS) * 0.55)
-            vA.sub(drone.lens).normalize()
-            bolts[o] = drone.lens.x
-            bolts[o + 1] = drone.lens.y
-            bolts[o + 2] = drone.lens.z
-            bolts[o + 3] = vA.x
-            bolts[o + 4] = vA.y
-            bolts[o + 5] = vA.z
-            bolts[o + 6] = BOLT_LIFE_S
-            bolts[o + 7] = 0
-            flash(drone.lens, HOT, 0.9, 0.1)
-            burst('sparks', drone.lens, vA, 10, SPARK_BOLT)
-            play('lamplighter-shot', drone.lens, 1, 0.95 + hash1(ctx.time.frame) * 0.1)
-        }
-
-        function updateBolts(dt) {
-            const level = waterLevel()
-            let dirty = false
-            for (let i = 0; i < BOLT_COUNT; i++) {
-                const o = i * 8
-                if (bolts[o + 6] <= 0) continue
-                dirty = true
-                const step = BOLT_SPEED_MPS * dt
-                vA.set(bolts[o], bolts[o + 1], bolts[o + 2])
-                vB.set(bolts[o + 3], bolts[o + 4], bolts[o + 5])
-                let travel = step
-                let end = 0 // 1 solid, 2 water, 3 player
-                const hit = raycastWorld(vA, vB, step)
-                if (hit && hit.t <= travel) {
-                    travel = hit.t
-                    end = 1
-                    vC.set(hit.normal.x, hit.normal.y, hit.normal.z)
-                }
-                if (vB.y < -1e-4 && vA.y > level) {
-                    const tWater = (level - vA.y) / vB.y
-                    if (tWater <= travel) {
-                        travel = tWater
-                        end = 2
-                    }
-                }
-                if (hunting && !playerGone()) {
-                    // Closest approach of the player's chest to this step of the bolt.
-                    const along = Math.min(Math.max(vD.copy(vTarget).sub(vA).dot(vB), 0), travel)
-                    vD.copy(vA).addScaledVector(vB, along)
-                    if (vD.distanceTo(vTarget) < BOLT_HIT_RADIUS_M) {
-                        travel = along
-                        end = 3
-                    }
-                }
-                vA.addScaledVector(vB, travel)
-                bolts[o] = vA.x
-                bolts[o + 1] = vA.y
-                bolts[o + 2] = vA.z
-                bolts[o + 6] -= dt
-                bolts[o + 7] += dt
-                if (end === 1) {
-                    burst('sparks', vA, vC, 26, SPARK_BOLT)
-                    flash(vA, HOT, 1.1, 0.12)
-                    emit('impact', null, vA, 0.6, vC)
-                    bolts[o + 6] = 0
-                } else if (end === 2) {
-                    burst('splash', vA, UP, 34, SPLASH_SMALL)
-                    emit('splash', null, vA, 1.4)
-                    bolts[o + 6] = 0
-                } else if (end === 3) {
-                    try {
-                        // The second argument is where the hit came from (for the damage direction cue).
-                        ctx.api.player?.damage?.(BOLT_DAMAGE, vD.copy(vA).addScaledVector(vB, -4))
-                    } catch {
-                        // the player module is not ours to debug here
-                    }
-                    flash(vA, HOT, 1.4, 0.12)
-                    burst('sparks', vA, vB, 14, SPARK_BOLT)
-                    bolts[o + 6] = 0
-                }
-                if (bolts[o + 6] <= 0) {
-                    boltMesh.setMatrixAt(i, mZero)
-                    continue
-                }
-                // A stretched ellipsoid along the flight, pulsing a little.
-                const pulse = 1 + Math.sin(bolts[o + 7] * 38 + i) * 0.12
-                mOut.lookAt(vB, ZERO, Math.abs(vB.y) > 0.98 ? vC.set(1, 0, 0) : UP)
-                qA.setFromRotationMatrix(mOut)
-                mOut.compose(vA, qA, vC.set(0.11 * pulse, 0.11 * pulse, 0.62))
-                boltMesh.setMatrixAt(i, mOut)
-            }
-            if (dirty) boltMesh.instanceMatrix.needsUpdate = true
         }
 
         // --- One drone, one frame ---
@@ -960,17 +761,25 @@ export const feature = {
         }
 
         function fly(drone, dt, t) {
-            const level = waterLevel()
+            const level = waterLevel(drone.pos)
             const ph = drone.phase
             drone.stateT += dt
+            drone.seenS = Math.max(0, drone.seenS - dt)
 
-            // Where the player is, seen from this eye.
-            vB.copy(vTarget).sub(drone.eye)
+            // The bore takes it as the front passes underneath: thrown the way the water goes.
+            if (flood && !settling && flood.behindBore(drone.pos.x, drone.pos.z) > SWEPT_BEHIND_M) {
+                kill(drone, vD.set(drone.pos.x, drone.pos.y, drone.pos.z - 3))
+                return
+            }
+            const target = watching ?? vTarget
+
+            // Where the player (or what they all watch) is, seen from this eye.
+            vB.copy(target).sub(drone.eye)
             const dist = vB.length() || 1
             vA.copy(vB).multiplyScalar(1 / dist)
             const facing = vA.dot(drone.beamDir)
-            let visible = false
-            if (hunting && !settling && !playerGone()) {
+            let visible = watching !== null
+            if (!visible && hunting && !settling && drone.seenS === 0 && !playerGone()) {
                 const noticed = dist < NEAR_SENSE_M || (dist < SEE_RANGE_M && facing > COS_PERIPHERAL)
                 if (drone.state === ALERT ? dist < SEE_RANGE_M * 1.5 : noticed) visible = canSee(drone, dist)
             }
@@ -984,7 +793,7 @@ export const feature = {
                     const rate =
                         facing > COS_BEAM ? 5 : dist < NEAR_SENSE_M ? 2.2 : 0.5 + 1.3 * (1 - dist / SEE_RANGE_M)
                     drone.suspicion += rate * (drone.state === SEARCH ? 1.6 : 1) * dt
-                    if (drone.suspicion >= 1) goAlert(drone, vTarget)
+                    if (drone.suspicion >= 1) goAlert(drone, target)
                 } else {
                     drone.suspicion = Math.max(0, drone.suspicion - 0.35 * dt)
                 }
@@ -997,8 +806,13 @@ export const feature = {
             if (drone.state === ALERT) {
                 advance = Math.sin(drone.stateT * 0.7 + ph) * 0.9
                 riseTarget = ALERT_RISE_M
-                if (visible) {
-                    drone.lastSeen.copy(vTarget)
+                if (!watching && drone.stateT > ALERT_HOLD_S) {
+                    // It has seen what there is to see.
+                    setState(drone, SEARCH)
+                    drone.suspicion = 0
+                    drone.seenS = SEEN_ENOUGH_S
+                } else if (visible) {
+                    drone.lastSeen.copy(target)
                     drone.lostT = 0
                 } else {
                     drone.lostT += dt
@@ -1038,8 +852,8 @@ export const feature = {
             if (drone.state === ALERT) {
                 // At the player's body (below the eyes, so the cone lights them without flooding their view), or
                 // at where they were last seen.
-                vB.copy(visible ? vTarget : drone.lastSeen).sub(drone.eye)
-                vB.y -= BEAM_AIM_DROP_M
+                vB.copy(visible ? target : drone.lastSeen).sub(drone.eye)
+                if (!watching) vB.y -= BEAM_AIM_DROP_M
                 vB.normalize()
                 yawTarget = Math.atan2(vB.x, vB.z)
                 follow = 9
@@ -1079,26 +893,13 @@ export const feature = {
             drone.ringSpeed += ((drone.state === ALERT ? 4.2 : 1.5) - drone.ringSpeed) * (1 - Math.exp(-1.5 * dt))
             drone.ringAngle += drone.ringSpeed * dt
 
-            // Fire: wind up with a brightening eye, then one slow bolt.
-            drone.windup = 0
-            if (drone.state === ALERT && visible && dist < SEE_RANGE_M * 1.4) {
-                drone.fireT -= dt
-                if (drone.fireT < WINDUP_S) drone.windup = clamp01(1 - drone.fireT / WINDUP_S)
-                if (drone.fireT <= 0 && facing > 0.94) {
-                    fireBolt(drone)
-                    drone.fireT = 1.5 + drone.rngSeed() * 0.7
-                    drone.windup = 0
-                }
-            } else if (drone.state === ALERT) {
-                drone.fireT = Math.max(drone.fireT, WINDUP_S + 0.25)
-            }
-
             // Colors: cyan on patrol, bleeding to magenta as suspicion grows, hot on alert.
-            const heatTarget = drone.state === ALERT ? 1 : clamp01(drone.suspicion) * 0.6
+            // An eye on the pump stays cold: five pale beams into the dark, not five red ones into the red.
+            const heatTarget = watching ? 0.12 : drone.state === ALERT ? 1 : clamp01(drone.suspicion) * 0.6
             drone.heat += (heatTarget - drone.heat) * (1 - Math.exp(-(drone.state === ALERT ? 12 : 4) * dt))
             const flicker = drone.flinch > 0.6 ? 0.25 : 1
-            drone.eyeGain = (1 + drone.windup * 2.2 + drone.heat * 0.45) * flicker
-            drone.coreGain = 1 + drone.heat * 2.5 + drone.windup * 2
+            drone.eyeGain = (1 + drone.heat * 0.45) * flicker
+            drone.coreGain = 1 + drone.heat * 2.5
 
             // Patrol voice and the downdraft on the water.
             drone.pingT -= dt
@@ -1113,11 +914,11 @@ export const feature = {
                 if (height < 10) ripple(drone.pos.x, drone.pos.z, 1.3, 0.55 * (1 - height / 12))
             }
             drone.light.on = true
-            drone.beamPower = (1 + drone.windup * 0.6) * (1 - drone.heat * 0.3)
+            drone.beamPower = 1 - drone.heat * 0.3
         }
 
         function fall(drone, dt, t) {
-            const level = waterLevel()
+            const level = waterLevel(drone.pos)
             drone.stateT += dt
             drone.fallVel.y = Math.max(-16, drone.fallVel.y - 9.8 * dt)
             drone.fallVel.x *= Math.exp(-0.6 * dt)
@@ -1213,7 +1014,7 @@ export const feature = {
             drone.lens.copy(drone.eye).addScaledVector(drone.beamDir, LENS_OUT_M)
 
             // Where the beam ends: a solid, the water, or the fog.
-            const level = waterLevel()
+            const level = waterLevel(drone.pos)
             let range = BEAM_MAX_M
             drone.beamHit = false
             drone.beamOnWater = false
@@ -1390,26 +1191,6 @@ export const feature = {
             drones,
             enabled: true,
             first: true,
-            onShot: (e) => {
-                // A shot is heard: anything close enough turns to hunt.
-                if (!hunting || !e?.origin) return
-                for (const drone of drones) {
-                    if (drone.state >= DYING) continue
-                    const dx = drone.pos.x - e.origin.x
-                    const dz = drone.pos.z - e.origin.z
-                    if (dx * dx + dz * dz < HEAR_SHOT_M * HEAR_SHOT_M) goAlert(drone, vTarget)
-                }
-            },
-            onExplode: (e) => {
-                if (!e?.pos) return
-                const power = e.power ?? 1
-                for (const drone of drones) {
-                    if (drone.state >= DYING) continue
-                    const d = Math.hypot(drone.pos.x - e.pos.x, drone.pos.y - e.pos.y, drone.pos.z - e.pos.z)
-                    const reach = 4 + power * 4
-                    if (d < reach) damage(drone.index, 120 * power * (1 - d / reach), e.pos)
-                }
-            },
         }
         this.state = state
         this.step = (dt) => {
@@ -1457,15 +1238,9 @@ export const feature = {
                 write(drone)
             }
             markDirty()
-            updateBolts(dt)
         }
 
-        ctx.events.on('shot', state.onShot)
-        ctx.events.on('explode', state.onExplode)
-
         ctx.api.enemies = {
-            raycast,
-            damage,
             list,
             alive: () => {
                 let n = 0
@@ -1479,8 +1254,22 @@ export const feature = {
                     if (id == null || id === drone.id || id === drone.index) goAlert(drone, at)
                 }
             },
+            watch(pos) {
+                if (!pos || !Number.isFinite(pos.x)) {
+                    watching = null
+                    return
+                }
+                watching = watchPos.set(pos.x, pos.y, pos.z)
+                for (const drone of drones) {
+                    if (drone.state >= DYING) continue
+                    drone.lastSeen.copy(watchPos)
+                    drone.lostT = 0
+                    drone.flinch = 1 // the power dips: every one of them shudders
+                    if (drone.state !== ALERT) setState(drone, ALERT)
+                }
+            },
             count,
-            drawCalls: 6,
+            drawCalls: 5,
         }
 
         // Place them now, so the first rendered frame (and the shadow or grid bake of a neighbor) sees them.

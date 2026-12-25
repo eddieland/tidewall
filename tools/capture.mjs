@@ -43,7 +43,10 @@ const CHROMIUM_ARGS = [
 // Console output that is about the software browser and not about our code. Add a line only for a message that
 // was actually seen, with where it comes from.
 const HARMLESS = [
-    // (none observed so far)
+    // ANGLE's Vulkan back end on SwiftShader, --backend webgl only: a performance note from the driver about how it
+    // splits render passes, on a frame with a lightning strike in it (hall-lightning, turn-burst, run-bore with
+    // --frames 14). tools/smoke.mjs lists the same message.
+    /GL Driver Message \(OpenGL, Performance, GL_CLOSE_PATH_NV, High\): Running out of reserved outsideRenderPass/,
 ]
 
 // A frame whose luma variance (luma in 0..1) is below this is one flat color: nothing was drawn.

@@ -1,23 +1,24 @@
 // HUD and front end: DOM and CSS only, inside ctx.ui. No three.
 //
-// What it shows: the title card until the first click, a crosshair that blooms on 'shot', vitals and ammunition
-// read from ctx.api.player / ctx.api.weapon, the objective ('objective' { text }), captions ('caption'
-// { text, seconds, speaker }), a damage vignette ('player:hurt' { amount }), a soft amber edge pulse on
-// 'enemy:alert', a controls card (H toggles, Tab holds) and a pause panel (Escape or pointer-lock loss) with the
-// tier selector and the technique list from ctx.features.list(). Both the title card and the pause panel lead to the
-// station log (stationlog.js; L opens it). On a touch screen the panel also has photo mode, full screen and the sliders
-// for the on-screen controls, and it is where the controls are listed.
+// What it shows: the title card until the first click, where you are and the errand ('objective' { text }), an
+// amber marker over ctx.api.director.waypoint with its distance, captions ('caption' { text, seconds, speaker }),
+// a wash on a hard landing ('player:hurt'), a soft amber edge pulse on 'enemy:alert', the closing card on the
+// director's 'end' cue, a controls card (H toggles, Tab holds) and a pause panel (Escape or pointer-lock loss) with
+// the tier selector and the technique list from ctx.features.list(). Both the title card and the pause panel lead
+// to the station log (stationlog.js; L opens it). On a touch screen the panel also has photo mode, full screen and
+// the sliders for the on-screen controls, and it is where the controls are listed.
+//
+// There is no crosshair, no health and nothing to count: the player carries a lamp and has legs.
 //
 // Every hint names what the player has in hand: keys, the screen (ui/touch.js) or a controller (ctx.input.mode).
 //
-// URL: ?hud=0 hides everything. In capture mode the HUD is hidden unless ?hud=1 (the in-game HUD, with
-// stand-in readouts where the player or weapon feature is absent), ?hud=title, pause, controls, hurt or dead.
+// URL: ?hud=0 hides everything. In capture mode the HUD is hidden unless ?hud=1 (the in-game HUD), ?hud=title,
+// pause, controls or end.
 //
-// Events it emits: 'enter' {} on the first click, 'pause' { on }, 'objective' { text } once after entry if nobody
-// else set one, and a handful of ambient 'caption's (switch them off with ctx.api.hud.ambient = false).
+// Events it emits: 'enter' {} on the first click and 'pause' { on }. What is said and when is the director's.
 //
 // Everything animated runs on prebuilt Web Animations (cancel + play), so update() only compares numbers and
-// writes the DOM when one of them changed. UI timers use ctx.time.realDt; the ambient script uses sim time.
+// writes the DOM when one of them changed. UI timers use ctx.time.realDt.
 
 import { isPhone } from '../core/tiers.js'
 import { createStationLog } from './stationlog.js'
@@ -41,35 +42,38 @@ const STYLE = `
 .tw-game { transition: opacity 0.6s ease; }
 .tw-game.tw-out { opacity: 0; }
 
-/* Crosshair: four ticks and a dot. The ticks are animated outward on a shot. */
-.tw-cross { position: absolute; left: 50%; top: 50%; width: 0; height: 0; }
-.tw-cross i {
-    position: absolute; left: 0; top: 0; background: var(--tw-c); opacity: 0.9;
-    box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.35), 0 0 0.5em rgba(95, 225, 255, 0.45);
+/* The way: an amber diamond over the place to go, and how far. At the edge of the frame when it is behind. */
+.tw-way { position: absolute; left: 0; top: 0; width: 0; height: 0; opacity: 0; transition: opacity 0.5s ease; will-change: transform; }
+.tw-way.tw-on { opacity: 0.92; }
+.tw-way i {
+    position: absolute; left: -0.42em; top: -0.42em; width: 0.84em; height: 0.84em; border: 0.14em solid var(--tw-amber);
+    background: rgba(255, 179, 71, 0.22); transform: rotate(45deg); box-shadow: 0 0 0.8em rgba(255, 179, 71, 0.5);
 }
-.tw-cross .tw-dot { width: 2px; height: 2px; transform: translate(-50%, -50%); opacity: 0.75; }
-.tw-cross .tw-n, .tw-cross .tw-s { width: max(1px, 0.12em); height: 0.62em; }
-.tw-cross .tw-e, .tw-cross .tw-w { width: 0.62em; height: max(1px, 0.12em); }
-.tw-cross .tw-n { transform: translate(-50%, -1.24em); }
-.tw-cross .tw-s { transform: translate(-50%, 0.62em); }
-.tw-cross .tw-w { transform: translate(-1.24em, -50%); }
-.tw-cross .tw-e { transform: translate(0.62em, -50%); }
-.tw-contact {
-    position: absolute; left: 50%; top: 50%; transform: translate(-50%, 2.6em); padding: 0.18em 0.6em 0.14em 0.76em;
-    font-size: 0.74em; letter-spacing: 0.34em; color: #120a02; background: var(--tw-amber); text-shadow: none;
-    opacity: 0;
+.tw-way span {
+    position: absolute; left: 50%; top: 0.95em; transform: translateX(-50%); width: max-content; font-size: 0.72em;
+    letter-spacing: 0.26em; text-indent: 0.26em; color: var(--tw-amber);
 }
+.tw-way.tw-edge i { animation: tw-breathe 1.1s ease-in-out infinite; }
 
-/* Where the hit came from: a short amber arc on a ring around the crosshair, rotated to the bearing. */
-.tw-dir { position: absolute; left: 50%; top: 50%; width: 0; height: 0; opacity: 0; }
-.tw-dir i {
-    position: absolute; left: -2.6em; top: -7.4em; width: 5.2em; height: 1.5em; border-top: 0.22em solid var(--tw-red);
-    border-radius: 50% 50% 0 0 / 100% 100% 0 0; filter: drop-shadow(0 0 0.4em rgba(255, 90, 77, 0.7));
+/* The closing card: the scene stays, the name comes back. */
+.tw-end {
+    background: linear-gradient(180deg, rgba(3, 8, 12, 0) 40%, rgba(3, 8, 12, 0.72) 100%);
+    opacity: 0; transition: opacity 4s ease;
 }
-.tw-dead { position: absolute; left: 0; right: 0; top: 30%; text-align: center; }
-.tw-game.tw-is-dead .tw-cross { display: none; }
-.tw-dead b { display: block; font-size: 2.2em; font-weight: 700; letter-spacing: 0.5em; text-indent: 0.5em; color: var(--tw-amber); }
-.tw-dead span { display: block; margin-top: 0.9em; font-size: 0.8em; letter-spacing: 0.34em; color: var(--tw-dim); }
+.tw-end.tw-on { opacity: 1; }
+.tw-end-block { position: absolute; left: 7vw; bottom: 19%; }
+.tw-end-name {
+    margin: 0; font-size: clamp(22px, min(7.4vh, 7vw), 120px); line-height: 1; font-weight: 700; letter-spacing: 0.3em;
+    color: var(--tw-ink); text-shadow: 0 0 0.5em rgba(255, 200, 150, 0.35);
+    -webkit-mask-image: linear-gradient(180deg, #000 0 45%, transparent 45% 50%, #000 50%);
+    mask-image: linear-gradient(180deg, #000 0 45%, transparent 45% 50%, #000 50%);
+}
+.tw-end-sub { margin-top: 1.1em; font-size: 0.95em; letter-spacing: 0.3em; color: var(--tw-ink); }
+.tw-again {
+    pointer-events: auto; cursor: pointer; display: inline-block; margin-top: 1.6em; padding: 0.7em 1.2em 0.6em;
+    font: inherit; font-size: 0.86em; letter-spacing: 0.34em; text-transform: uppercase; color: var(--tw-ink);
+    background: rgba(5, 11, 15, 0.5); border: 1px solid var(--tw-amber);
+}
 
 /* Top left: where you are and what you are doing. */
 .tw-brief { position: absolute; left: 2.2em; top: 1.9em; max-width: 46vw; }
@@ -86,27 +90,6 @@ const STYLE = `
 .tw-hint b { font-weight: 500; color: var(--tw-c); border: 1px solid var(--tw-dim); padding: 0.05em 0.38em 0 0.5em; margin-right: 0.3em; }
 .tw-hint.tw-out { opacity: 0; }
 
-/* Bottom right: the instrument cluster. Bottom left belongs to the toast stack. */
-.tw-cluster { position: absolute; right: 2.2em; bottom: 1.8em; display: flex; flex-direction: column; align-items: flex-end; gap: 0.75em; }
-.tw-ammo { display: flex; align-items: flex-end; gap: 0.7em; }
-.tw-ammo-tags { display: flex; flex-direction: column; align-items: flex-end; gap: 0.3em; padding-bottom: 0.42em; font-size: 0.72em; letter-spacing: 0.3em; color: var(--tw-dim); }
-.tw-reload { color: var(--tw-amber); visibility: hidden; }
-.tw-ammo.tw-reloading .tw-reload { visibility: visible; animation: tw-blink 0.7s steps(2, jump-none) infinite; }
-.tw-mag { font-size: 3.1em; line-height: 0.82; font-weight: 600; letter-spacing: 0.04em; color: var(--tw-ink); }
-.tw-reserve { padding-bottom: 0.3em; font-size: 1.05em; letter-spacing: 0.1em; color: var(--tw-dim); }
-.tw-reserve::before { content: '/ '; color: var(--tw-faint); }
-.tw-ammo.tw-warn .tw-mag { color: var(--tw-amber); }
-.tw-vitals { display: flex; align-items: center; gap: 0.7em; }
-.tw-vitals-tag { font-size: 0.72em; letter-spacing: 0.3em; color: var(--tw-dim); }
-.tw-bar { display: flex; gap: 0.2em; }
-.tw-bar i { width: 0.62em; height: 0.74em; border: 1px solid var(--tw-faint); transform: skewX(-14deg); }
-.tw-bar i.tw-on { background: var(--tw-c); border-color: var(--tw-c); box-shadow: 0 0 0.5em rgba(95, 225, 255, 0.35); }
-.tw-vitals-num { min-width: 2.2em; text-align: right; color: var(--tw-ink); }
-.tw-vitals.tw-warn { color: var(--tw-amber); }
-.tw-vitals.tw-warn .tw-vitals-tag, .tw-vitals.tw-warn .tw-vitals-num { color: var(--tw-amber); }
-.tw-vitals.tw-warn .tw-bar i.tw-on { background: var(--tw-amber); border-color: var(--tw-amber); box-shadow: 0 0 0.5em rgba(255, 179, 71, 0.4); }
-.tw-vitals.tw-crit .tw-bar { animation: tw-blink 0.9s steps(2, jump-none) infinite; }
-
 /* Captions: one or two lines above the bottom edge, like a subtitle and not like a dialog box. */
 .tw-caption {
     position: absolute; left: 50%; bottom: max(13.5%, 8.2em); transform: translateX(-50%); width: max-content; max-width: min(74vw, 62em);
@@ -119,7 +102,6 @@ const STYLE = `
 
 /* Full-frame washes: hidden (display none) whenever they are not playing, so they cost no compositing. */
 .tw-hurt { background: radial-gradient(ellipse 72% 66% at 50% 50%, transparent 38%, rgba(190, 20, 10, 0.34) 78%, rgba(120, 6, 0, 0.78) 100%); opacity: 0; }
-.tw-low { background: radial-gradient(ellipse 80% 74% at 50% 50%, transparent 52%, rgba(120, 6, 0, 0.6) 100%); opacity: 0; }
 .tw-alert { box-shadow: inset 0 0 9em 0.5em rgba(255, 179, 71, 0.2), inset 0 0 2em rgba(255, 179, 71, 0.16); opacity: 0; }
 
 /* Title card. The scene shows through the middle: it is the hero shot's own poster. */
@@ -206,10 +188,7 @@ const STYLE = `
 .tw-touch .tw-brief { left: var(--l); top: calc(var(--t) + 0.3em); max-width: 44vw; }
 .tw-touch .tw-hint { display: none; }
 .tw-touch.tw-pad .tw-hint { display: block; top: auto; bottom: var(--b); right: var(--r); }
-.tw-touch.tw-pad .tw-cluster { right: var(--r); }
-.tw-touch .tw-cluster { top: var(--t); bottom: auto; right: calc(var(--r) + max(44px, clamp(52px, 15.5vmin, 68px) * var(--tw-size, 1) * 0.8) + 12px); gap: 0.45em; }
-.tw-touch .tw-vitals-tag { display: none; }
-.tw-touch .tw-mag { font-size: 2.2em; }
+.tw-touch .tw-end-block { left: max(var(--l), 6vw); bottom: 24%; }
 .tw-touch .tw-caption { bottom: calc(var(--b) + 0.4em); max-width: calc(100vw - 480px * var(--tw-size, 1)); min-width: 16em; font-size: 0.95em; }
 .tw-touch .tw-title-head { left: var(--l); right: var(--r); top: calc(var(--t) + 0.6em); gap: 2em; }
 .tw-touch .tw-title > .tw-log-door { left: var(--l); top: calc(var(--t) + 2.6em); }
@@ -246,9 +225,7 @@ const CONTROLS = {
     keys: [
         ['W A S D', 'Move'],
         ['Mouse', 'Look'],
-        ['Click', 'Fire'],
-        ['R', 'Reload'],
-        ['F', 'Flashlight'],
+        ['F', 'Lamp'],
         ['V', 'Free camera'],
         ['P', 'Photo mode'],
         ['X', 'X-ray panel'],
@@ -261,28 +238,24 @@ const CONTROLS = {
         ['Left thumb', 'Walk; the stick is where you touch'],
         ['All the way', 'Sprint, or tap Sprint'],
         ['Drag right', 'Look around'],
-        ['Fire', 'Hold to fire, drag to aim'],
-        ['Reload', 'Reload'],
-        ['Jump', 'Jump'],
+        ['Jump', 'Jump; drag it to look'],
         ['Crouch', 'Tap for down, tap for up'],
-        ['Light', 'Flashlight'],
+        ['Light', 'Lamp'],
         ['II', 'This panel'],
     ],
     gamepad: [
         ['Left stick', 'Walk'],
         ['Right stick', 'Look'],
-        ['RT', 'Fire'],
-        ['X', 'Reload'],
         ['A', 'Jump'],
         ['B', 'Crouch, held'],
         ['LT', 'Sprint, or click the left stick'],
-        ['Y', 'Flashlight'],
+        ['Y', 'Lamp'],
         ['View', 'Photo mode'],
         ['Menu', 'This panel'],
     ],
 }
 /** The same buttons on a PlayStation controller. */
-const PLAYSTATION = { RT: 'R2', LT: 'L2', X: 'Square', A: 'Cross', B: 'Circle', Y: 'Triangle', View: 'Create', Menu: 'Options' }
+const PLAYSTATION = { LT: 'L2', X: 'Square', A: 'Cross', B: 'Circle', Y: 'Triangle', View: 'Create', Menu: 'Options' }
 const ENTER_TEXT = { keys: 'Click to enter', touch: 'Tap to enter', gamepad: 'Press a button to enter' }
 
 // In the profiler's key order (1 low, 2 high, 3 ultra), so the digits mean the same thing in both panels.
@@ -293,22 +266,13 @@ const TIERS = [
     ['ultra', 'Ultra', 'RTX-class · HDR'],
 ]
 
-// The hall's own voice, in sim seconds after entry. Original text.
-const AMBIENT = [
-    [5, 7, 'Station 9. Pump hall. Nobody has signed the log in eleven days.'],
-    [26, 7, 'The sea is on the other side of that wall. You can hear it leaning.'],
-    [58, 7, 'The water was at the first mark when you came in. It is not at the first mark now.'],
-    [96, 7, 'The lamps are still walking their rounds. Nobody told them the shift was over.'],
-    [140, 6, 'Forty pillars. Someone numbered every one of them by hand.'],
-    [190, 7, 'Something at the far end of the hall is still turning.'],
-]
-
-const BAR_SEGMENTS = 12
 const QUEUE_SIZE = 6
-const FIRST_OBJECTIVE = 'Reach the Heart'
-const FIRST_OBJECTIVE_AFTER_S = 2.5
 const PAUSE_GRACE_S = 0.2
 const HINT_SECONDS = 14
+/** How to walk it again from the closing card, by what the player has in hand. */
+const AGAIN_TEXT = { keys: 'R · walk it again', touch: 'Walk it again', gamepad: 'X · walk it again' }
+/** The way marker keeps this far from the edge of the frame, as a share of it. */
+const WAY_MARGIN = 0.08
 
 function el(tag, className, text) {
     const node = document.createElement(tag)
@@ -318,22 +282,6 @@ function el(tag, className, text) {
 }
 
 /** A number from the first of up to three field names that has one; a function is called. NaN when absent. */
-function readNumber(source, a, b, c) {
-    if (!source) return NaN
-    let value = source[a]
-    if (value === undefined && b !== undefined) value = source[b]
-    if (value === undefined && c !== undefined) value = source[c]
-    if (typeof value === 'function') {
-        try {
-            value = value.call(source)
-        } catch {
-            return NaN
-        }
-    }
-    return typeof value === 'number' ? value : NaN
-}
-
-/** An animation that sits idle until replay(): cancel + play restarts it without building anything. */
 function prebuilt(node, keyframes, durationMs, easing = 'ease-out') {
     if (typeof node.animate !== 'function') return null
     try {
@@ -375,7 +323,6 @@ function build(ctx) {
     root.append(style)
 
     // Washes sit under the readouts.
-    const low = el('div', 'tw-layer tw-low tw-hide')
     const hurt = wash('tw-hurt', [{ opacity: 0 }, { opacity: 1, offset: 0.12 }, { opacity: 0 }], 900)
     // Slow in, slow out and amber, so it can never be mistaken for lightning or strobe with it.
     const alert = wash('tw-alert', [{ opacity: 0 }, { opacity: 1, offset: 0.22 }, { opacity: 0 }], 1300)
@@ -383,49 +330,9 @@ function build(ctx) {
     // In-game layer.
     const game = el('div', 'tw-layer tw-game tw-out')
 
-    const cross = el('div', 'tw-cross')
-    const ticks = ['tw-n', 'tw-s', 'tw-w', 'tw-e'].map((name) => el('i', name))
-    cross.append(el('i', 'tw-dot'), ...ticks)
-    const rest = [
-        'translate(-50%, -1.24em)',
-        'translate(-50%, 0.62em)',
-        'translate(-1.24em, -50%)',
-        'translate(0.62em, -50%)',
-    ]
-    const kicked = [
-        'translate(-50%, -2.2em)',
-        'translate(-50%, 1.58em)',
-        'translate(-2.2em, -50%)',
-        'translate(1.58em, -50%)',
-    ]
-    const bloom = ticks.map((tick, i) =>
-        prebuilt(
-            tick,
-            [
-                { transform: kicked[i], opacity: 1 },
-                { transform: rest[i], opacity: 0.9 },
-            ],
-            240,
-            'cubic-bezier(0.2, 0.7, 0.2, 1)',
-        ),
-    )
-    const dir = el('div', 'tw-dir')
-    dir.append(el('i'))
-    const dirAnim = prebuilt(
-        dir,
-        [{ opacity: 0 }, { opacity: 1, offset: 0.08 }, { opacity: 1, offset: 0.55 }, { opacity: 0 }],
-        1400,
-        'linear',
-    )
-    const dead = el('div', 'tw-dead tw-hide')
-    dead.append(el('b', '', 'Signal lost'), el('span', '', 'Returning to the last checkpoint'))
-    const contact = el('div', 'tw-contact', 'Contact')
-    const contactAnim = prebuilt(
-        contact,
-        [{ opacity: 0 }, { opacity: 1, offset: 0.1 }, { opacity: 1, offset: 0.7 }, { opacity: 0 }],
-        1700,
-        'linear',
-    )
+    const way = el('div', 'tw-way')
+    const wayText = el('span')
+    way.append(el('i'), wayText)
 
     const brief = el('div', 'tw-brief')
     const zone = el('div', 'tw-zone')
@@ -445,28 +352,12 @@ function build(ctx) {
     const hint = el('div', 'tw-hint')
     hint.append(el('b', '', 'H'), 'Controls')
 
-    const cluster = el('div', 'tw-cluster')
-    const vitals = el('div', 'tw-vitals tw-hide')
-    const bar = el('div', 'tw-bar')
-    const segments = []
-    for (let i = 0; i < BAR_SEGMENTS; i++) segments.push(bar.appendChild(el('i')))
-    const vitalsNum = el('div', 'tw-vitals-num', '---')
-    vitals.append(el('div', 'tw-vitals-tag', 'Vitals'), bar, vitalsNum)
-    const ammo = el('div', 'tw-ammo tw-hide')
-    const ammoTags = el('div', 'tw-ammo-tags')
-    const weaponName = el('div', '', 'Rivet driver')
-    ammoTags.append(el('div', 'tw-reload', 'Reloading'), weaponName)
-    const mag = el('div', 'tw-mag', '--')
-    const reserve = el('div', 'tw-reserve', '---')
-    ammo.append(ammoTags, mag, reserve)
-    cluster.append(vitals, ammo)
-
     const caption = el('div', 'tw-caption')
     const captionSpeaker = el('b')
     const captionText = el('span')
     caption.append(captionSpeaker, captionText)
 
-    game.append(cross, dir, contact, dead, brief, hint, cluster, caption)
+    game.append(way, brief, hint, caption)
 
     // Controls card.
     const controls = el('div', 'tw-controls tw-plate tw-hide')
@@ -544,7 +435,7 @@ function build(ctx) {
     const head = el('div', 'tw-title-head')
     head.append(el('span', '', 'Coastal flood authority · Sea wall sector 4'), el('span', '', 'TW-9'))
     const block = el('div', 'tw-title-block')
-    const sub = el('div', 'tw-title-sub', 'Station 9 flood-control cistern')
+    const sub = el('div', 'tw-title-sub', 'Station 9 · three minutes · sound on')
     block.append(el('h1', 'tw-title-name', 'Tidewall'), sub)
     const backendName = ctx.backend === 'webgpu' ? 'WebGPU' : 'WebGL 2'
     const footText = `${backendName} · ${ctx.tier?.name ?? 'auto'} tier${ctx.caps?.hdr ? ' · HDR' : ''}`
@@ -552,10 +443,22 @@ function build(ctx) {
     const titleFoot = el('div', 'tw-title-foot')
     title.append(head, block, enter, titleFoot)
 
+    // The closing card.
+    const end = el('div', 'tw-layer tw-end tw-hide')
+    const endBlock = el('div', 'tw-end-block')
+    const again = el('button', 'tw-again')
+    again.type = 'button'
+    endBlock.append(
+        el('h1', 'tw-end-name', 'Tidewall'),
+        el('div', 'tw-end-sub', 'Sea wall sector 4 · first light'),
+        again,
+    )
+    end.append(endBlock)
+
     const relock = el('div', 'tw-relock tw-hide', 'Click to take control')
-    root.append(low, hurt.node, alert.node, game, relock, controls, pause, title)
+    root.append(hurt.node, alert.node, game, end, relock, controls, pause, title)
     // Drawn for the eye, many times a second. The title card and the pause panel can be read out.
-    for (const layer of [low, hurt.node, alert.node, game, relock]) layer.setAttribute('aria-hidden', 'true')
+    for (const layer of [hurt.node, alert.node, game, relock]) layer.setAttribute('aria-hidden', 'true')
 
     // What changed lately: a way in on the title card and at the foot of the pause panel, if the build knew.
     const log = createStationLog(root)
@@ -568,26 +471,16 @@ function build(ctx) {
     return {
         root,
         game,
-        low,
         hurt,
         alert,
-        bloom,
-        contact,
-        contactAnim,
-        dir,
-        dirAnim,
-        dead,
+        way,
+        wayText,
+        end,
+        again,
         zoneName,
         objective,
         objectiveAnim,
         hint,
-        vitals,
-        segments,
-        vitalsNum,
-        ammo,
-        weaponName,
-        mag,
-        reserve,
         caption,
         captionSpeaker,
         captionText,
@@ -627,6 +520,7 @@ function speak(s, mode) {
         }
     }
     dom.enter.textContent = ENTER_TEXT[mode]
+    dom.again.textContent = AGAIN_TEXT[mode]
     dom.titleFoot.textContent = dom.footText + (mode === 'keys' ? ' · H for controls' : '')
     dom.resumeHow.textContent = { keys: 'Click', touch: '', gamepad: playstation ? 'Options' : 'Menu' }[mode]
     dom.hint.replaceChildren(
@@ -714,7 +608,7 @@ function fillTechniques(ctx, host) {
 export const feature = {
     id: 'hud',
     label: 'HUD and front end',
-    describe: 'Title card, crosshair, vitals, captions and the pause panel: DOM over the canvas',
+    describe: 'Title card, the errand and the way to it, captions, the closing card and the pause panel: DOM over the canvas',
 
     async init(ctx) {
         const host = ctx.ui ?? document.getElementById('ui')
@@ -746,26 +640,20 @@ export const feature = {
             controlsOn: false,
             controlsShown: false,
             tabDown: false,
-            objectiveSeen: false,
-            ambient: true,
-            ambientIndex: 0,
             captionLeftS: 0,
             captionGapS: 0,
             queue: [],
             queueHead: 0,
             queueCount: 0,
-            health: NaN,
-            healthMax: NaN,
-            healthShown: -1,
-            vitalsVisible: false,
-            lowShown: -1,
-            mag: NaN,
-            reserveAmmo: NaN,
-            reloading: false,
-            ammoVisible: false,
-            ammoWarn: false,
-            weaponLabel: '',
-            previewHurt: false,
+            wayOn: false,
+            wayX: -1,
+            wayY: -1,
+            wayM: -1,
+            wayTarget: null,
+            wayEdge: false,
+            ended: false,
+            viewW: 0,
+            viewH: 0,
             everLocked: false,
             relockShown: false,
             lastAlertRealS: -10,
@@ -781,11 +669,10 @@ export const feature = {
             return fn
         }
 
-        on('shot', () => {
-            if (s.hidden) return
-            for (let i = 0; i < dom.bloom.length; i++) replay(dom.bloom[i])
-        })
         on('objective', (payload) => setObjective(s, typeof payload === 'string' ? payload : payload?.text))
+        on('resize', () => {
+            s.viewW = 0
+        })
         on('caption', (payload) => {
             if (typeof payload === 'string') pushCaption(s, payload, 0, '')
             else if (payload) pushCaption(s, payload.text, payload.seconds, payload.speaker)
@@ -800,26 +687,15 @@ export const feature = {
             // The animation owns opacity; the strength of this hit rides on a filter.
             dom.hurt.node.style.filter = `opacity(${Math.min(1, 0.45 + amount / 40).toFixed(2)})`
             dom.hurt.play()
-            // Bearing: radians from the view direction, positive to the right (player.js). No source, no arc.
-            if (payload?.fromPos && typeof payload.bearing === 'number') {
-                dom.dir.style.transform = `rotate(${Math.round((payload.bearing * 180) / Math.PI)}deg)`
-                replay(dom.dirAnim)
-            }
         })
-        on('player:dead', () => {
-            dom.dead.classList.remove('tw-hide')
-            dom.game.classList.add('tw-is-dead')
-        })
-        on('player:respawn', () => {
-            dom.dead.classList.add('tw-hide')
-            dom.game.classList.remove('tw-is-dead')
+        on('cue', (payload) => {
+            if (payload?.name === 'end') showEnd(s)
         })
         on('enemy:alert', () => {
             // At most one pulse every 2.5 s, however many drones notice at once.
             if (s.hidden || s.realS - s.lastAlertRealS < 2.5) return
             s.lastAlertRealS = s.realS
             dom.alert.play()
-            replay(dom.contactAnim)
         })
 
         ctx.api.hud = {
@@ -832,8 +708,6 @@ export const feature = {
             get entered() {
                 return s.entered
             },
-            /** Set false to silence the built-in ambient captions (a director with its own script). */
-            ambient: true,
             /** Set true while another panel owns the mouse, so losing pointer lock does not open the pause panel. */
             suppressPause: false,
             setObjective: (text) => setObjective(s, text),
@@ -849,29 +723,15 @@ export const feature = {
             if (mode === 'title') dom.title.classList.remove('tw-hide')
             else {
                 enterGame(s, false)
-                setObjective(s, FIRST_OBJECTIVE)
-                pushCaption(s, AMBIENT[0][2], 60, '')
+                setObjective(s, 'Pump 9 is failing. Go and look')
+                pushCaption(s, 'Station 9. Pump hall. Nobody has signed the log in eleven days.', 60, '')
                 if (mode === 'pause') {
                     fillTechniques(ctx, dom.techList)
                     dom.pause.classList.remove('tw-hide')
                     dom.game.classList.add('tw-out')
                 }
                 if (mode === 'controls') dom.controls.classList.remove('tw-hide')
-                if (mode === 'hurt') {
-                    // Everything a bad moment switches on, frozen at its peak.
-                    s.previewHurt = true
-                    for (const node of [dom.hurt.node, dom.alert.node, dom.low]) {
-                        node.classList.remove('tw-hide')
-                        node.style.opacity = '1'
-                    }
-                    dom.dir.style.opacity = '1'
-                    dom.dir.style.transform = 'rotate(-50deg)'
-                    dom.contact.style.opacity = '1'
-                }
-                if (mode === 'dead') {
-                    dom.dead.classList.remove('tw-hide')
-                    dom.game.classList.add('tw-is-dead')
-                }
+                if (mode === 'end') showEnd(s)
             }
             return
         }
@@ -883,6 +743,7 @@ export const feature = {
             s.listeners.push([target, type, fn, options])
         }
         listen(dom.title, 'click', () => enterGame(s, true))
+        listen(dom.again, 'click', () => location.reload())
         listen(dom.resume, 'click', (event) => {
             event.stopPropagation()
             setPaused(s, false)
@@ -925,6 +786,7 @@ export const feature = {
                 return
             }
             if (event.code === 'KeyH') s.controlsOn = !s.controlsOn
+            else if (event.code === 'KeyR' && s.ended && !s.paused) location.reload()
             else if (event.code === 'Escape') {
                 // With pointer lock the browser takes Escape and the lock-loss path below pauses instead.
                 if (!ctx.input?.locked) setPaused(s, !s.paused)
@@ -956,7 +818,6 @@ export const feature = {
         const locked = ctx.input?.locked === true
         if (!s.preview && ctx.input && ctx.input.mode !== s.mode) speak(s, ctx.input.mode)
         if (hidden || s.preview) {
-            if (s.preview) readouts(s)
             // Photo mode drops the pointer lock itself: leaving it must not read as "the player pressed Escape".
             s.wasLocked = locked
             s.unlockPendingS = -1
@@ -1005,9 +866,10 @@ export const feature = {
             dom.hint.classList.add('tw-out')
         }
 
-        readouts(s)
+        waypoint(s)
         captions(s, s.paused ? 0 : realDt)
-        script(s)
+        // A controller's X is the R key (core/gamepad.js); a thumb has the button on the card.
+        if (s.ended && !s.paused && s.mode === 'gamepad' && ctx.input.pressed('KeyR')) location.reload()
     },
 
     setEnabled(on) {
@@ -1088,9 +950,13 @@ function setPaused(s, on) {
 }
 
 function setObjective(s, text) {
-    if (typeof text !== 'string' || text === '') return
+    if (typeof text !== 'string') return
     const dom = s.dom
-    s.objectiveSeen = true
+    // An empty errand: there is nothing left to do but look.
+    if (text === '') {
+        dom.objective.classList.add('tw-empty')
+        return
+    }
     dom.objective.textContent = text
     dom.objective.classList.remove('tw-empty')
     if (!s.preview) replay(dom.objectiveAnim)
@@ -1137,109 +1003,75 @@ function captions(s, dt) {
     s.captionLeftS = slot.seconds
 }
 
-/** The first objective and the ambient lines, on sim time since entry so a pause holds them. */
-function script(s) {
-    const ctx = s.ctx
-    const sinceS = ctx.time.t - s.enteredAtT
-    if (!s.objectiveSeen && sinceS > FIRST_OBJECTIVE_AFTER_S) {
-        s.objectiveSeen = true
-        ctx.events.emit('objective', { text: FIRST_OBJECTIVE })
-    }
-    if (s.ambientIndex >= AMBIENT.length || ctx.api.hud?.ambient === false) return
-    const line = AMBIENT[s.ambientIndex]
-    if (sinceS < line[0]) return
-    // Never talk over a caption someone else sent: wait for the gap.
-    if (s.captionLeftS > 0 || s.queueCount > 0) return
-    s.ambientIndex++
-    ctx.events.emit('caption', { text: line[2], seconds: line[1] })
+/** The closing card: the name comes back over the scene, with the way to walk it again. */
+function showEnd(s) {
+    if (s.ended) return
+    const dom = s.dom
+    s.ended = true
+    dom.end.classList.remove('tw-hide')
+    dom.objective.classList.add('tw-empty')
+    if (s.preview) dom.end.classList.add('tw-on')
+    // One frame later, so the fade has a start to run from.
+    else requestAnimationFrame(() => dom.end.classList.add('tw-on'))
 }
 
-/** Vitals and ammunition. Reads numbers every frame; touches the DOM only when one changed. */
-function readouts(s) {
+/**
+ * The way marker: the director's waypoint through the camera, held inside the frame when the place is off it or
+ * behind. Written in steps of 4 px and whole meters, so standing still writes nothing.
+ */
+function waypoint(s) {
     const { ctx, dom } = s
-    const player = ctx.api.player
-    const weapon = ctx.api.weapon
-
-    let health = readNumber(player, 'health', 'hp', 'getHealth')
-    let healthMax = readNumber(player, 'maxHealth', 'healthMax', 'maxHp')
-    let mag = readNumber(weapon, 'ammo', 'mag', 'clip')
-    let magSize = readNumber(weapon, 'ammoMax', 'magSize', 'clipSize')
-    // A weapon with no reserve (the rivet driver recharges) shows its clip size as the second number.
-    let reserveAmmo = readNumber(weapon, 'reserve', 'reserveAmmo', 'spare')
-    let reloading = weapon?.reloading === true || weapon?.isReloading === true
-    if (s.preview) {
-        // Stand-in readings so a still can be judged before the player and weapon features exist.
-        if (Number.isNaN(health)) health = 72
-        if (Number.isNaN(mag)) {
-            mag = 9
-            magSize = 12
-        }
-        reloading = false
-        if (s.previewHurt) {
-            health = 17
-            mag = 2
-            reloading = true
-        }
+    const target = ctx.api.director?.waypoint ?? null
+    const on = target !== null && !s.ended
+    if (on !== s.wayOn) {
+        s.wayOn = on
+        dom.way.classList.toggle('tw-on', on)
     }
-    if (Number.isNaN(reserveAmmo)) reserveAmmo = magSize
-    if (Number.isNaN(healthMax)) healthMax = health <= 1 ? 1 : 100
-    const fraction = healthMax > 0 ? Math.max(0, Math.min(1, health / healthMax)) : 0
-
-    const vitalsVisible = !Number.isNaN(health)
-    if (vitalsVisible !== s.vitalsVisible) {
-        s.vitalsVisible = vitalsVisible
-        dom.vitals.classList.toggle('tw-hide', !vitalsVisible)
+    if (!on) return
+    const camera = ctx.camera
+    const v = camera.matrixWorldInverse.elements
+    const p = camera.projectionMatrix.elements
+    const x = target.pos[0]
+    const y = target.pos[1]
+    const z = target.pos[2]
+    const vx = v[0] * x + v[4] * y + v[8] * z + v[12]
+    const vy = v[1] * x + v[5] * y + v[9] * z + v[13]
+    const vz = v[2] * x + v[6] * y + v[10] * z + v[14]
+    const meters = Math.round(Math.hypot(vx, vy, vz))
+    // In front: where it is. Behind: the side it is on, pushed to the edge.
+    const w = Math.max(-vz, 0.01)
+    let nx = (p[0] * vx) / w
+    let ny = (p[5] * vy) / w
+    const behind = vz > 0
+    if (behind) {
+        nx = vx >= 0 ? 2 : -2
+        ny = 0
     }
-    if (vitalsVisible) {
-        const shown = Math.ceil(fraction * 100)
-        if (shown !== s.healthShown) {
-            s.healthShown = shown
-            dom.vitalsNum.textContent = String(shown).padStart(3, '0')
-            const lit = Math.ceil(fraction * BAR_SEGMENTS)
-            for (let i = 0; i < BAR_SEGMENTS; i++) dom.segments[i].classList.toggle('tw-on', i < lit)
-            dom.vitals.classList.toggle('tw-warn', fraction <= 0.35)
-            dom.vitals.classList.toggle('tw-crit', fraction <= 0.2)
-            // The edges close in below a third of health, in ten steps so the style is written rarely.
-            const low = fraction >= 0.34 ? 0 : Math.ceil((1 - fraction / 0.34) * 10)
-            if (low !== s.lowShown) {
-                s.lowShown = low
-                dom.low.classList.toggle('tw-hide', low === 0)
-                dom.low.style.opacity = String(low / 10)
-            }
-        }
+    const limit = 1 - 2 * WAY_MARGIN
+    const edge = behind || Math.abs(nx) > limit || Math.abs(ny) > limit
+    nx = Math.min(limit, Math.max(-limit, nx))
+    ny = Math.min(limit, Math.max(-limit * 0.8, ny))
+    // Measured again only after the window has changed: a layout read on every frame is not free.
+    if (s.viewW === 0) {
+        s.viewW = dom.root.clientWidth
+        s.viewH = dom.root.clientHeight
     }
-
-    const ammoVisible = !Number.isNaN(mag)
-    if (ammoVisible !== s.ammoVisible) {
-        s.ammoVisible = ammoVisible
-        dom.ammo.classList.toggle('tw-hide', !ammoVisible)
+    const width = s.viewW
+    const height = s.viewH
+    const px = Math.round(((nx * 0.5 + 0.5) * width) / 4) * 4
+    const py = Math.round(((0.5 - ny * 0.5) * height) / 4) * 4
+    if (px !== s.wayX || py !== s.wayY) {
+        s.wayX = px
+        s.wayY = py
+        dom.way.style.transform = `translate(${px}px, ${py}px)`
     }
-    if (!ammoVisible) return
-    if (mag !== s.mag) {
-        s.mag = mag
-        dom.mag.textContent = String(Math.max(0, Math.round(mag))).padStart(2, '0')
+    if (meters !== s.wayM || target !== s.wayTarget) {
+        s.wayM = meters
+        s.wayTarget = target
+        dom.wayText.textContent = target.far ? target.label : `${target.label} · ${meters} m`
     }
-    // NaN never equals itself, so compare through Object.is or the reserve would be rewritten every frame.
-    if (!Object.is(reserveAmmo, s.reserveAmmo)) {
-        s.reserveAmmo = reserveAmmo
-        dom.reserve.classList.toggle('tw-hide', Number.isNaN(reserveAmmo))
-        const digits = reserveAmmo > 99 ? 3 : 2
-        dom.reserve.textContent = Number.isFinite(reserveAmmo)
-            ? String(Math.max(0, Math.round(reserveAmmo))).padStart(digits, '0')
-            : '∞'
-    }
-    const warn = Number.isFinite(magSize) && magSize > 0 ? mag <= magSize * 0.25 : mag <= 3
-    if (warn !== s.ammoWarn) {
-        s.ammoWarn = warn
-        dom.ammo.classList.toggle('tw-warn', warn)
-    }
-    if (reloading !== s.reloading) {
-        s.reloading = reloading
-        dom.ammo.classList.toggle('tw-reloading', reloading)
-    }
-    const label = typeof weapon?.name === 'string' ? weapon.name : typeof weapon?.label === 'string' ? weapon.label : ''
-    if (label !== s.weaponLabel && label !== '') {
-        s.weaponLabel = label
-        dom.weaponName.textContent = label
+    if (edge !== s.wayEdge) {
+        s.wayEdge = edge
+        dom.way.classList.toggle('tw-edge', edge)
     }
 }

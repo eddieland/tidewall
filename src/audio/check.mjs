@@ -5,7 +5,7 @@
 // offset. Prints peak and RMS in dBFS so the mix can be balanced by numbers.
 //
 //   node src/audio/check.mjs             everything
-//   node src/audio/check.mjs shot        one sound      (also: thunder, ambience)
+//   node src/audio/check.mjs seaburst    one sound      (also: thunder, ambience)
 //
 // Not loaded by the demo. It measures levels; it cannot tell whether a sound is any good. For that, open the
 // demo with ?dev=audio-board and listen.
@@ -82,10 +82,13 @@ const results = await page.evaluate(async (only) => {
     const out = { prepMs, sounds: {} }
     const probe = createEngine(new OfflineAudioContext(2, 128, SR), { data, voices: 2 })
     const names = probe.names
+    // In the head, not in the hall; and the ones that take their time.
+    const FLAT = ['drawback', 'plunge', 'dawn']
+    const LONG = { swell: 10, 'pump-stop': 6, drawback: 6, groan: 5, seaburst: 6, lift: 12, dawn: 14 }
     for (const name of names) {
         if (only && name !== only) continue
-        const positional = !name.startsWith('ui-') && !name.startsWith('step') && name !== 'shot' && name !== 'reload'
-        const seconds = name === 'swell' ? 10 : 3
+        const positional = !name.startsWith('ui-') && !name.startsWith('step') && !FLAT.includes(name)
+        const seconds = LONG[name] ?? 3
         out.sounds[name] = await render(seconds, (e) => {
             const ok = e.play(name, positional, 9, 2, 54, 1, 1, 0.05)
             if (!ok) throw new Error('play returned false for ' + name)
@@ -102,12 +105,12 @@ const results = await page.evaluate(async (only) => {
             e.setZone('dawn')
             e.startAmbience({})
         })
-        out.sounds['shot-dawn-zone'] = await render(3, (e) => {
+        out.sounds['burst-dawn-zone'] = await render(3, (e) => {
             e.setZone('dawn')
-            e.play('shot', false, 0, 0, 0, 1, 1, 0.05)
+            e.play('seaburst', false, 0, 0, 0, 1, 1, 0.05)
         })
-        out.sounds['shot-hall-zone'] = await render(3, (e) => {
-            e.play('shot', false, 0, 0, 0, 1, 1, 0.05)
+        out.sounds['burst-hall-zone'] = await render(3, (e) => {
+            e.play('seaburst', false, 0, 0, 0, 1, 1, 0.05)
         })
         for (const name of ['rain', 'wind', 'columns', 'water', 'heart', 'lamps', 'music']) {
             const levels = { rain: 0, wind: 0, columns: 0, water: 0, heart: 0, lamps: 0, music: 0 }
@@ -141,11 +144,26 @@ const results = await page.evaluate(async (only) => {
             e.tick(100)
             e.thunder(1, 40, 0)
             for (let i = 0; i < 12; i++) {
-                e.play('shot', false, 0, 0, 0, 1, 1, 0.3 + i * 0.12)
+                e.play('wave-hit', false, 0, 0, 0, 1, 1, 0.3 + i * 0.52)
                 e.play('explode', true, 7 + i, 2, 58, 1.5, 1, 0.35 + i * 0.1)
                 e.play('impact-metal', true, 5, 2, 57, 1.5, 1, 0.32 + i * 0.1)
             }
             e.play('lamplighter-death', true, 7, 6, 50, 1, 1, 0.5)
+            e.play('seaburst', true, 7, 9, -20, 1, 1, 0.2)
+            e.setSurge(1)
+        })
+        // The turn's own controls: the hall holds its breath, the pump's layer stops, the ear goes under.
+        out.sounds['hush'] = await render(4, (e) => {
+            e.startAmbience(world)
+            e.setHush(0.05, 1)
+            e.setLayer('heart', 0, 1)
+            e.setLayer('no-such-layer', 0, 1)
+        })
+        out.sounds['under-water'] = await render(4, (e) => {
+            e.startAmbience(world)
+            e.setSurge(1)
+            e.setMuffle(1)
+            e.play('plunge', false, 0, 0, 0, 1, 1, 0.1)
         })
         out.sounds['surge'] = await render(5, (e) => {
             e.startAmbience({ levels: { rain: 0, wind: 0, water: 0, music: 0, lamps: 0 } })

@@ -1096,7 +1096,7 @@ const heart = {
     depth: HEART.depth,
     // The square hole in the wall; the kit fills square-to-circle with the collar.
     opening: { min: [HX0, HY0, -86], max: [HX1, HY1, -84] },
-    // Three cores on a triangle inside the portal; each is a weak point to shoot.
+    // Three cores on a triangle inside the portal: the red eyes of the pump, embers once it stops.
     cores: [
         [HEART.x, 13.2, -87],
         [HEART.x - 4.2, 6.6, -87],
@@ -1160,6 +1160,17 @@ const doors = [
 ]
 
 const spawn = { pos: [HERO_X, DECK_Y, 82.2], yaw: 0 }
+
+// The places the three minutes hang on (src/game/director.js).
+const arc = {
+    revealZ: spawn.pos[2] - 1, // a step from the door toward the landing's rail
+    stairY: DECK_Y - 0.6, // feet below this have started down the stair
+    floorY: 1.5, // ... and below this they are on the hall floor
+    galleryY: DECK_Y - 2.5, // feet above this are up on the catwalks, where the lift's gallery stop is
+    sagFromZ: 60, // the lamps start to sag at the foot of the stair
+    turnZ: -50, // the pump stops when the player is this far down the hall: under the last rain shaft,
+    // thirty meters from the pump, which fills the view from there
+}
 
 // Five Lamplighters. Every waypoint is on the aisle/gap lattice, so every leg is clear of the pillars. Loops close
 // from the last point back to the first. `phase` is the fraction of the loop already flown at t = 0.
@@ -1393,6 +1404,7 @@ export const layout = {
     lift,
     doors,
     spawn,
+    arc,
     enemies,
     zones,
     triggers,

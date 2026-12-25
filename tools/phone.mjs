@@ -408,7 +408,7 @@ const failureCases = [
 // hands, layout: what thumbs and a controller do, and what is where. A scene without the hall: its frames are quick.
 // ---------------------------------------------------------------------------------------------------------------
 
-const HANDS = 'only=shading,player,weapon,hud,profiler,diag,photomode,touch,xray&backend=webgl&scale=0.25'
+const HANDS = 'only=shading,player,hud,profiler,diag,photomode,touch,xray&backend=webgl&scale=0.25'
 
 /** Real fingers: every touch has an id and a place, and the browser gets all of them at once as from a screen. */
 async function fingers(t) {
@@ -455,8 +455,6 @@ const look = (t) =>
             z: p.position.z,
             yaw: Math.atan2(-p.forward.x, -p.forward.z),
             speed: p.speed,
-            ammo: api.weapon.ammo,
-            fire: input.button(0),
             sprint: input.down('ShiftLeft'),
             crouch: input.down('KeyC'),
             jump: input.down('Space'),
@@ -571,32 +569,33 @@ async function thumbs() {
     await t.frames(12)
     let now = await look(t)
     t.check(now.move[1] > 0.5 && Math.hypot(now.x - start.x, now.z - start.z) > 0.05, 'the left thumb walks')
-    const [fx, fy] = await middle(t, 'fire')
+    const [fx, fy] = await middle(t, 'jump')
     await f.down(2, fx, fy)
     await t.frames(6)
     now = await look(t)
-    t.check(now.fire && now.ammo < start.ammo && now.move[1] > 0.5, 'the right one fires meanwhile')
+    t.check(now.jump && now.move[1] > 0.5, 'the right one holds jump meanwhile')
     await f.move(2, fx - 60, fy)
     await t.frames(3)
     const turned = await look(t)
-    t.check(turned.yaw - now.yaw > 0.1, 'dragging the trigger turns left')
+    t.check(turned.yaw - now.yaw > 0.1, 'dragging the big button turns left')
     await f.down(3, 500, 120)
     await f.move(3, 440, 120)
     await t.frames(3)
     now = await look(t)
-    t.check(now.yaw - turned.yaw > 0.1 && now.fire && now.move[1] > 0.5, 'a third finger looks, nothing is let go')
+    t.check(now.yaw - turned.yaw > 0.1 && now.jump && now.move[1] > 0.5, 'a third finger looks, nothing is let go')
     await f.up(3)
     await t.frames(2)
     t.check((await t.page.evaluate(() => window.__ctx.api.touch.fingers)) === 2, 'one finger is up')
     now = await look(t)
-    t.check(now.fire && now.move[1] > 0.5, 'lifting it lets go of nothing else')
+    t.check(now.jump && now.move[1] > 0.5, 'lifting it lets go of nothing else')
     await f.up(1)
     await t.frames(2)
     now = await look(t)
-    t.check(now.fire && now.move[1] === 0, 'lifting the left thumb stops the walk, not the fire')
+    t.check(now.jump && now.move[1] === 0, 'lifting the left thumb stops the walk, not the jump')
     await f.up(2)
     await t.frames(2)
-    t.check(!(await look(t)).fire, 'and lifting the last one ends the fire')
+    t.check(!(await look(t)).jump, 'and lifting the last one lets go of jump')
+    await t.frames(30) // back on the ground
 
     await f.down(1, 120, 260)
     await f.move(1, 120, 150)
@@ -618,9 +617,7 @@ async function thumbs() {
     await t.page.touchscreen.tap(...(await middle(t, 'jump')))
     await t.frames(4)
     t.check((await look(t)).y > ground + 0.02, 'jump jumps')
-    await t.page.touchscreen.tap(...(await middle(t, 'reload')))
-    await t.frames(2)
-    t.check(await t.page.evaluate(() => window.__ctx.api.weapon.reloading === true), 'reload reloads')
+    t.check((await t.page.locator('#tw-touch [data-b=fire], #tw-touch [data-b=reload]').count()) === 0, 'no trigger')
 
     // The system takes the touches away: nothing may stay held.
     await f.down(1, 120, 260)
@@ -630,7 +627,7 @@ async function thumbs() {
     await f.cancel()
     await t.frames(2)
     now = await look(t)
-    t.check(!now.fire && now.move[1] === 0, 'a cancelled touch holds nothing')
+    t.check(!now.jump && now.move[1] === 0, 'a cancelled touch holds nothing')
 
     // Pinching and double tapping are not for the page.
     await f.down(1, 380, 100)
@@ -657,7 +654,7 @@ async function thumbs() {
     // Sliders, kept for the next visit.
     await t.page.touchscreen.tap(px, py)
     await t.frames(3)
-    const width = () => t.page.evaluate(() => document.querySelector('[data-b=fire]').offsetWidth)
+    const width = () => t.page.evaluate(() => document.querySelector('[data-b=jump]').offsetWidth)
     await t.page.fill('.tw-slider-size input', '1.4')
     await t.page.fill('.tw-slider-opacity input', '1')
     await t.page.tap('.tw-resume')
@@ -779,16 +776,17 @@ async function controller() {
     await f.up(1)
     await t.shot('-play')
     await pad('axes', 0, -1, 0.8, 0)
-    await pad('button', 7, 1)
     await t.frames(8)
     const later = await look(t)
     const looked = later.yaw < now.yaw - 0.05
-    t.check(later.move[1] > 0.9 && looked && later.ammo < now.ammo, 'sticks walk and look, RT fires')
+    t.check(later.move[1] > 0.9 && looked, 'sticks walk and look')
     await pad('axes', 0.1, 0.1, 0, 0)
-    await pad('button', 7, 0)
     await t.frames(3)
     now = await look(t)
-    t.check(now.move[0] === 0 && !now.fire, 'a stick at rest does nothing')
+    t.check(now.move[0] === 0, 'a stick at rest does nothing')
+    await tap(7)
+    t.check((await look(t)).light !== now.light, 'RT is the lamp')
+    now = await look(t)
     await tap(3)
     t.check((await look(t)).light !== now.light, 'Y is the flashlight')
     await tap(9)

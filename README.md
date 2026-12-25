@@ -1,14 +1,17 @@
 # TIDEWALL
 
-A first-person WebGPU tech demo in three.js r187 (WebGPURenderer and TSL), written in plain JavaScript modules. A
-prototype: one finished scene of a longer planned journey.
+A first-person WebGPU tech demo in three.js r187 (WebGPURenderer and TSL), written in plain JavaScript modules: about
+three minutes in one hall, with a beginning, a turn and an end.
 
 The setting is Tidewall Station 9: a flood-control cistern under a sea wall, at night, in a typhoon. The pumps have
 failed and the water is rising. What is built is one scene, the Pillar Hall: forty 22 m concrete pillars standing in
 knee-deep black water, rain and storm light falling through ceiling grates, sodium and cyan work lamps glowing in fog,
-lightning lighting the whole space for a few frames at a time. You walk and wade through it with a bolt gun (the rivet
-driver) while five Lamplighters, hovering one-eyed maintenance drones, sweep searchlight beams between the pillars. The
-world, the art and the sound are original and are all generated at load: there are no model, texture or audio files.
+lightning lighting the whole space for a few frames at a time. You are sent to look at the failing pump at the far
+end, with a lamp and nothing else, past five Lamplighters, the station's hovering one-eyed maintenance drones. Thirty
+meters from the pump it stops; the lamps go out row by row; the water draws back from your legs; and the sea comes
+through the outfall and down the hall after you, to the lift and up to first light on the sea wall. Nothing is shot
+and nobody dies: whoever the wave catches is carried. The world, the art and the sound are original and are all
+generated at load: there are no model, texture or audio files.
 
 Read "Not verified, not built" below before judging it. Nothing here has run on a real GPU.
 
@@ -41,12 +44,10 @@ In play (the same list as the in-game card, H or Tab):
 | ------------- | -------------------------------------------------------- |
 | W A S D       | Move (Up arrow also walks forward)                       |
 | Mouse         | Look                                                     |
-| Left mouse    | Fire (hold for 5 shots a second)                         |
-| R             | Reload                                                   |
 | Shift         | Sprint                                                   |
 | Space         | Jump                                                     |
 | C             | Crouch                                                   |
-| F             | Flashlight                                               |
+| F             | Lamp (it comes on by itself when the hall goes dark)     |
 | V             | Free camera (noclip): W A S D, Q down, E or Space up     |
 | P             | Photo mode                                               |
 | X             | X-ray panel                                              |
@@ -54,6 +55,7 @@ In play (the same list as the in-game card, H or Tab):
 | Esc           | Pause panel: quality tier and the list of techniques     |
 | 0 1 2 3       | While paused or with the profiler open: reload on a tier |
 | H / Tab       | Controls card (H toggles, Tab shows while held)          |
+| R             | After the end: walk it again                             |
 
 L opens the station log, what changed lately, from the title card and the pause panel (`src/ui/stationlog.js`).
 
@@ -62,10 +64,9 @@ On a phone or a tablet the controls are on the screen, and the hints and the car
 | On the screen    | Action                                                                     |
 | ---------------- | -------------------------------------------------------------------------- |
 | Left thumb       | Walk: the stick is where the thumb lands. All the way out is sprint        |
-| Drag, right half | Look. Dragging from Fire or Jump looks too, so aiming does not end a burst |
-| Fire, Reload     | Hold to fire; reload                                                       |
+| Drag, right half | Look. Dragging from Jump looks too                                         |
 | Jump, Crouch     | Jump; crouch is a switch                                                   |
-| Light, Sprint    | Flashlight; sprint until the stick is let go                               |
+| Light, Sprint    | The lamp; sprint until the stick is let go                                 |
 | Pause            | The panel: photo mode, tiers, controls, button size, opacity, look speed   |
 | Pause, held      | The report, with a button that copies it                                   |
 
@@ -79,9 +80,10 @@ computer as well:
 | Controller         | Action                                                  |
 | ------------------ | ------------------------------------------------------- |
 | Left, right stick  | Walk, look                                              |
-| RT                 | Fire                                                    |
+| RT, Y              | The lamp                                                |
 | LT, or left click  | Sprint                                                  |
-| A, B, X, Y         | Jump, crouch (held), reload, flashlight                 |
+| A, B               | Jump, crouch (held)                                     |
+| X                  | After the end: walk it again                            |
 | Menu, View         | Pause panel (d-pad and A work in it), photo mode        |
 
 Photo mode (P pauses the simulation and detaches the camera):
@@ -128,7 +130,7 @@ Boot and quality:
 | `mute=1`, `volume=0.5`, `hrtf=0` | Audio: start muted, master level, equal-power panning              |
 
 Feature ids, in init order: `instancing`, `shading`, `materials`, `world`, `sky`, `water`, `particles`, `volumetrics`,
-`cloth`, `destruct`, `player`, `weapon`, `enemies`, `director`, `setpiece`, `audio`, `hud`, `profiler`, `diag`,
+`cloth`, `destruct`, `player`, `enemies`, `director`, `setpiece`, `audio`, `hud`, `profiler`, `diag`,
 `photomode`, `xray`, `post`.
 
 Looking at one thing, and capture:
@@ -147,8 +149,11 @@ Looking at one thing, and capture:
 | `postoff=streak,grain`, `pp=bloom:0.1`                       | Switch post parts off, set post scalars                                                                                                |
 | `postbreak=<stage>\|all\|shader`                             | Make a post stage fail on purpose, to see the degrade path                                                                             |
 | `waterdebug=reflect\|normal\|fresnel\|body\|sim\|mask\|foam` | One water term alone                                                                                                                   |
-| `hud=0\|1\|title\|pause\|controls\|hurt\|dead`               | Hide the HUD, or show one of its states in capture mode                                                                                |
-| `weapon=1`, `ll=alert\|dying\|dead\|live`                    | Capture mode: show the view-model, pose the Lamplighters                                                                               |
+| `hud=0\|1\|title\|pause\|controls\|end`                      | Hide the HUD, or show one of its states in capture mode                                                                                |
+| `ll=alert\|dying\|dead\|live`                                | Capture mode: pose the Lamplighters                                                                                                    |
+| `arc=turn\|run\|ride\|dawn`                                  | Start at that beat of the three minutes: the pump stops, the outfall bursts, aboard the lift, on the sea wall                          |
+| `beat=dark\|burst\|bore\|ride\|dawn`                         | Capture mode: pose a beat for a still (the shots `turn-dark`, `turn-burst`, `run-bore`, `ride-up` and `dawn` name theirs)             |
+| `warp=N`                                                     | N sim steps of 1/30 s for each drawn frame, 1 to 16: for tests that play the whole arc on a software adapter                          |
 | `dev=name`                                                   | Also load the preview harness `src/dev/name.js`                                                                                        |
 
 ## Techniques
@@ -202,9 +207,22 @@ those passes are not wired in, and neither is GTAO.
 
 **Compute water** (`src/sim/water.js`). A heightfield wave equation in a camera-following window (512, 256 or 128 cells
 a side), stepped twice a frame in a compute pass between two rgba16f storage textures, scrolled in whole cells, with an
-obstacle mask rasterized from the layout. Rain drops, footsteps, bullets and falling Lamplighters inject impulses.
+obstacle mask rasterized from the layout. Rain drops, footsteps and falling Lamplighters inject impulses.
 Outside the window, and everywhere without compute, the surface is two scrolling taps of a baked ripple tile plus
 procedural rain rings. It is a heightfield: no breaking waves, no flow, no real volume.
+
+**The flood, the bore and the blackout** (`src/sim/flood.js`, `src/game/director.js`, `src/game/setpiece.js`). The
+sea coming down the hall is not a simulation. It is one front with a position: behind it the water stands a step
+higher (2.4 m), at it a crest, and every reader takes its level from the same few numbers: the water's vertex
+shader raises the sheet and tears foam along the face, the player swims in it, the Lamplighters are swept by it. The
+front bends back toward the side walls so it reads as a tongue and not a ruler. The spray at the lip and the jet from
+the outfall are one instanced mesh of stateless sprites (96 to 280 of them by tier, 67 on a phone, a pure function of time), lit by
+the light grid, the lightning and an approximation of the lamp's cone. The blackout is cheaper still: the lamps are
+baked into the light grid, and a dead row is that lamp light times a factor of where the shaded point is, which the
+lenses, the fog halos, the water glints and the indoor reflection stand-in take as well. The bore keeps twelve meters
+behind a runner whatever they do, and when it reaches the door the step it carried becomes the level. Where it
+cheats: no breaking wave, no volume, no splash against pillars, nothing is pushed or broken by it but the drones, and
+a caught swimmer is carried by a scripted current along the aisles.
 
 **GPU particles** (`src/sim/particles.js`). The tier's particle budget (400k, 120k or 30k) is mostly rain, simulated in
 compute as one vec4 per drop, emitted from a box under each ceiling opening and falling along the storm direction so
@@ -230,8 +248,10 @@ refused the chain falls back to SDR.
 
 **Synthesized spatial audio** (`src/audio/audio.js`, `src/audio/synth.js`). No samples. Every sound is built from
 oscillators and filtered noise in Web Audio; positional ones go through HRTF panners and everything sends to a
-convolution reverb whose impulse response is generated for the hall. Rain, the pump drone, a tension pad, footsteps by
-surface, the gun, impacts, thunder following each lightning strike, and a hum per living Lamplighter.
+convolution reverb whose impulse response is generated for the hall. Rain, the pump's beat, a tension pad, footsteps by
+surface, thunder following each lightning strike, and a hum per living Lamplighter. The turn is carried by sound: the
+pump winding down, a relay for every lamp row that dies, the long suck of the water drawing back, the ambience sinking
+to almost nothing for a second and a half, then the burst; a lowpass on the master while the eye is under water.
 
 **Quality tiers and automatic scaling** (`src/core/tiers.js`, `src/ui/profiler.js`). Detection reads the WebGPU
 adapter's strings and is conservative: ultra needs positive evidence of a fast discrete card. A phone or a tablet, by
@@ -322,21 +342,24 @@ Not verified:
   direction; the scaler exists to absorb that, and the scaler has itself only seen synthetic traces.
 - **HDR output has never been seen.** The extended-range canvas path and the display-peak curve are written from the
   specification and compile; nobody has looked at them on an HDR display.
-- **Pointer lock and real input are untested.** Headless captures pin the camera. Mouse look, the feel of the controller
-  and the gun, and the pause-on-lock-loss flow have not been tried by a person. The same goes for thumbs on glass, for
+- **Nobody has played the three minutes at speed.** They were played on the software adapter at a few frames a second
+  (`npm run smoke -- --pass arc`, and by hand with `?warp`), which proves that every beat happens and shows what each
+  looks like, not how it feels: the pace of the wade, whether the bore reads as water in motion, whether the run is
+  tense or only dark.
+- **Pointer lock and real input are untested.** Headless captures pin the camera. Mouse look, the feel of the
+  controller, and the pause-on-lock-loss flow have not been tried by a person. The same goes for thumbs on glass, for
   Safari, and for a real controller.
-- **Audio has not been heard.** The sounds were measured offline, not listened to in the hall.
+- **Audio has not been heard.** The sounds were measured offline, not listened to in the hall. That includes the
+  silence before the burst, which is half of the turn.
 - **The WebGL 2 fallback** has been captured on software GL only.
 - **GPU timestamp queries** work on SwiftShader; whether the scaler's use of them is right on a tile-based GPU is
   untested.
 
 Not built (deferred, see NOTES.md):
 
-- **The journey.** The brief was a ten-minute path through six zones (spillway, descent, pump gallery, hall, the Surge,
-  dawn). Only the Pillar Hall exists. `director` is a stub.
-- **The Surge set piece.** The Heart pump stands in the end wall as scenery; destroying its cores, the flood and the
-  lift ride are not built. `setpiece` is a stub.
-- **Destructibles.** `destruct` is a stub; nothing breaks apart. Shots leave marks, sparks and splashes only.
+- **The other zones.** The first brief was a ten-minute path through six zones. What is played is three minutes in
+  and above the hall (NOTES.md, D15), and the dawn is seen from the lift's top stop: there is no sea wall to walk on.
+- **Destructibles.** `destruct` is a stub; nothing breaks apart, and the bore breaks nothing.
 - **Cloth.** `cloth` is a stub.
 - **Screen-space GI, reflections and ambient occlusion.** The tier flags and the post slot exist; the passes are not
   wired in. The scaler's ladder steps for them do nothing.
