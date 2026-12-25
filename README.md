@@ -55,6 +55,7 @@ In play (the same list as the in-game card, H or Tab):
 | Esc           | Pause panel: quality tier and the list of techniques     |
 | 0 1 2 3       | While paused or with the profiler open: reload on a tier |
 | H / Tab       | Controls card (H toggles, Tab shows while held)          |
+| R             | After the end: walk it again                             |
 
 L opens the station log, what changed lately, from the title card and the pause panel (`src/ui/stationlog.js`).
 
@@ -215,7 +216,7 @@ sea coming down the hall is not a simulation. It is one front with a position: b
 higher (2.4 m), at it a crest, and every reader takes its level from the same few numbers: the water's vertex
 shader raises the sheet and tears foam along the face, the player swims in it, the Lamplighters are swept by it. The
 front bends back toward the side walls so it reads as a tongue and not a ruler. The spray at the lip and the jet from
-the outfall are one instanced mesh of stateless sprites (56 to 170 of them by tier, a pure function of time), lit by
+the outfall are one instanced mesh of stateless sprites (96 to 280 of them by tier, 67 on a phone, a pure function of time), lit by
 the light grid, the lightning and an approximation of the lamp's cone. The blackout is cheaper still: the lamps are
 baked into the light grid, and a dead row is that lamp light times a factor of where the shaded point is, which the
 lenses, the fog halos, the water glints and the indoor reflection stand-in take as well. The bore keeps twelve meters

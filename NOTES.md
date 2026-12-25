@@ -30,11 +30,11 @@ What is played is **three minutes with a shape** (D15), all of it in and above t
 3. The turn: thirty meters from the pump, under the last rain shaft, the pump stops. The lamp rows go dark one after
    another, pump end to door; your own lamp comes on; every unit turns its beam to the outfall; the water draws back
    from your legs toward it; the rain and the hum sink away to almost nothing.
-4. The burst: the outfall gives way, with the hall's only lightning strike of our own making. A bore, door high, comes
+4. The burst: the outfall gives way, with a lightning strike of our own making. A bore, door high, comes
    down the hall at running pace and takes the units as it reaches them.
 5. The run: back down the dark hall to Lift 2, the only lamps left. The bore keeps twelve meters behind a runner and
-   closes on one who stops. Whoever it catches goes under, comes up and is carried to the lift by the flood: nobody
-   dies and nothing restarts.
+   closes on one who stops. Whoever it catches goes under, loses their lamp for five seconds, comes up and is carried
+   to the lift by the flood: nobody dies and nothing restarts.
 6. The ride and the dawn: the lift climbs the shaft with the water after it, comes out on the sea wall as the storm
    breaks, and the last line and a card end it.
 
@@ -59,7 +59,7 @@ next phase starts.
 - [x] P5 Single-file build, README, private publish, follow-up list
 - Deferred to follow-up sessions by the 06:45 stop: P3 the journey's other zones, the director and the Surge set piece;
   destructibles; cloth; the meshlet pipeline.
-- [x] The three minutes (D15 to D19): the flood model, the director, the burst and the bore, the lift ride, the dawn.
+- [x] The three minutes (D15 to D22): the flood model, the director, the burst and the bore, the lift ride, the dawn.
 
 ## Decisions
 
@@ -115,10 +115,24 @@ next phase starts.
   the HUD, so nothing it emits at init is heard: a later feature reads `ctx.api.director` (`phase`, `sinceBurst`,
   `waypoint`, `caught`, `ended`) in its update instead. `?arc=turn|run|ride|dawn` starts at a beat; in capture mode a
   shot's `beat` (or `?beat=`) poses one for a still.
-- D18 No scripted lightning while the lift is in the shaft: the shaft is open to the sky, and a strike there is a white
-  frame. The burst's own strike is the only one the director makes, and it is one strike (flash safety).
+- D18 The director makes its own lightning in three places: one strike when the player steps to the rail, one at the
+  burst, and one every 4.6 s through the run, which is what a runner sees the dark hall by. All go through the sky's
+  `strike`, which keeps the flash-safety spacing and ramp. It makes none while the lift is in the shaft, which is open
+  to the sky: a strike there is a white frame. The sky's own storm is not held back there. The burst's pooled light
+  rises over 50 ms (`lights.flash(..., rise)`).
 - D19 `?warp=N` runs N sim steps of 1/30 s for each drawn frame. It exists so that a test can play three minutes on a
   software adapter (`npm run smoke -- --pass arc`); it is not a speed setting.
+- D20 Everybody reaches the end, wherever they stood. During the run the lift comes to the player: up to the gallery
+  stop for someone dry on the catwalks, down to the floor for anyone else, and never down on somebody under it. The
+  flood carries whoever floats (caught by the bore, or floated off the landing once the hall has filled) down an
+  aisle to the lift, and holds them off while the deck is still above them. Trap found in review: a lift parked at
+  the gallery stop over a swimmer pinned them under the deck for good. A new place a player can stand needs this
+  checked again.
+- D21 On the way up the lift turns a passenger toward the sunrise (`player.yaw` is settable for this alone), slowly,
+  from 9 m up, and stops for good the moment they look anywhere themselves. Without it the last picture was the
+  lift's cage: everybody comes aboard facing east and the light comes from the north-west.
+- D22 The spray's mesh is drawn, with every sprite dead, for the first 240 sim steps, so that its pipeline is built
+  under the title card and not on the frame of the burst. Anything else that first appears at a beat needs the same.
 
 ## Contract
 
@@ -210,7 +224,7 @@ ctx.api.surface(spec) -> Material        shading.js. spec: { name, color, roughn
                                          emissive, wet (0..1), side, transparent, opacity } with TSL nodes or numbers.
                                          Adds light grid GI, rain wetness, debug outputs. All world materials use it.
 ctx.api.lightgrid.sample(posW, nrmW)     -> { irradiance: vec3 node, dir: vec3 node }
-ctx.api.lights.flash(pos, color, intensity, seconds)   pooled point lights, fixed count
+ctx.api.lights.flash(pos, color, intensity, seconds, rise = 0)   pooled point lights, fixed count
 ctx.api.instancing.createBatch({ name, lods: [geometry...], material, matrices: Float32Array, radius }) -> Object3D
 ctx.api.colliders.raycast(origin, dir, maxDist) -> { t, point, normal, kind, ref } | null
 ctx.api.colliders.boxes                  AABBs for the player and the light grid
