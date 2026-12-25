@@ -1,12 +1,12 @@
 // Collision for the hall: axis-aligned boxes in a uniform XZ grid, with a ray query and an overlap query.
 //
 // A box is { min: [x, y, z], max: [x, y, z], kind, ref, id, solidKind, dynamic, enabled }.
-//   kind       what a bullet hits: 'concrete' | 'metal' | 'wood' | 'glass' | 'rubber' | 'core' | 'solid'
+//   kind       what a ray hits: 'concrete' | 'metal' | 'wood' | 'glass' | 'rubber' | 'core' | 'solid'
 //   ref        whatever the builder attached (a layout solid, pillar or prop), or null
 //   dynamic    true for a box that moves (the lift deck): never put in the grid, always tested
 //   enabled    false removes the box from every query without rebuilding anything (a broken crate, the gate)
 //
-// Why a grid: the hall has about 500 boxes and weapons, enemies and particles all cast rays. Boxes that cover
+// Why a grid: the hall has about 500 boxes, and enemies and particles cast rays. Boxes that cover
 // many cells (floor, walls, ceiling slabs) sit in a short list tested on every ray, so the grid stays small.
 
 const CELL_M = 6

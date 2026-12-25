@@ -1096,7 +1096,7 @@ const heart = {
     depth: HEART.depth,
     // The square hole in the wall; the kit fills square-to-circle with the collar.
     opening: { min: [HX0, HY0, -86], max: [HX1, HY1, -84] },
-    // Three cores on a triangle inside the portal; each is a weak point to shoot.
+    // Three cores on a triangle inside the portal: the red eyes of the pump, embers once it stops.
     cores: [
         [HEART.x, 13.2, -87],
         [HEART.x - 4.2, 6.6, -87],

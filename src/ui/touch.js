@@ -3,8 +3,8 @@
 //
 // One element covers the screen under the panels and takes every touch. Each touch gets a job when it lands and
 // keeps it until it is lifted, wherever it wanders: walk, look, a button, or in photo mode the second finger of a
-// pinch. So a thumb that slides off the trigger still holds it, and a third finger changes nothing for the first
-// two. The trigger and the jump button look around as well while they are held.
+// pinch. So a thumb that slides off a button still holds it, and a third finger changes nothing for the first
+// two. The jump button looks around as well while it is held.
 //
 // The stick appears where the thumb lands. Pushed past its ring it sprints; the sprint button does the same until
 // the stick is let go. Crouch is a switch, because no thumb is free to hold it.
@@ -28,11 +28,9 @@ const PINCH_MS = 300 // in photo mode, two fingers that land this close together
 // Units: 1 is --u, about a thumb's width. right/bottom (or left/top) are to the button's edge.
 const BUTTONS = {
     play: [
-        { id: 'fire', label: 'Fire', code: 'Mouse0', size: 1.4, right: 0.15, bottom: 1.05, looks: true, main: true },
-        { id: 'jump', label: 'Jump', code: 'Space', size: 1, right: 1.7, bottom: 0.45, looks: true },
+        { id: 'jump', label: 'Jump', code: 'Space', size: 1.3, right: 0.2, bottom: 1.05, looks: true, main: true },
         { id: 'crouch', label: 'Crouch', code: 'KeyC', size: 0.9, right: 0.45, bottom: 0.05, toggle: true },
-        { id: 'reload', label: 'Reload', code: 'KeyR', size: 0.9, right: 1.75, bottom: 1.6 },
-        { id: 'light', label: 'Light', code: 'KeyF', size: 0.8, right: 0.45, bottom: 2.6 },
+        { id: 'light', label: 'Light', code: 'KeyF', size: 0.9, right: 1.7, bottom: 0.7 },
         { id: 'sprint', label: 'Sprint', code: 'ShiftLeft', size: 0.9, left: 0.1, bottom: 2.4, toggle: true },
     ],
     photo: [

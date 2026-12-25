@@ -4,14 +4,14 @@
 // Browsers only show a controller to the page after one of its buttons was pressed, so "connected" is late and can
 // not be guessed. While one is connected on a phone, the on-screen controls go away (input.mode, ui/touch.js).
 //
-//   left stick walk, right stick look, RT fire, LT or a click on the left stick sprint, A jump, B crouch, X reload,
-//   Y or d-pad up flashlight, menu button pause, view button photo mode. In photo mode: LB and RB down and up,
+//   left stick walk, right stick look, LT or a click on the left stick sprint, A jump, B crouch, RT, Y or d-pad up
+//   the lamp, X walks it again from the closing card, menu button pause, view button photo mode. In photo mode: LB and RB down and up,
 //   triggers zoom, A save, X panel, Y thirds, B leave.
 //
 // Every button is also held as 'Pad0' to 'Pad16' (the standard mapping's numbers), which the menus in ui/hud.js read.
 
 const DEAD_ZONE = 0.16
-const TRIGGER_ON = 0.35 // analog triggers, and RT must not chatter at the point where it fires
+const TRIGGER_ON = 0.35 // analog triggers, and RT must not chatter at the point where it switches
 const TRIGGER_OFF = 0.2
 /** Radians a second at full tilt, over the radians one mouse pixel turns: a stick is a speed, a mouse a distance. */
 const LOOK_PX_PER_S = 2.7 / 0.0022
@@ -23,7 +23,7 @@ const PLAY = {
     2: 'KeyR',
     3: 'KeyF',
     6: 'ShiftLeft',
-    7: 'Mouse0',
+    7: 'KeyF',
     8: 'KeyP',
     10: 'ShiftLeft',
     12: 'KeyF',
