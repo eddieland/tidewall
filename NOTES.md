@@ -20,18 +20,29 @@ have failed and the water is rising. The hero space is the **Pillar Hall**: fort
 knee-deep black water, rain and storm light falling through ceiling grates as volumetric shafts, sodium and cyan work
 lamps glowing in the fog, lightning strobing the whole cathedral.
 
-Journey (target ten minutes), built outward from the hall:
+What is played is **three minutes with a shape** (D15), all of it in and above the hall:
 
-1. Spillway (exterior): sea wall top in the storm, rain, lightning, beacon. Learn to move and shoot.
-2. Descent: wet service corridors, flickering tubes, tarps in the draft, the first Lamplighter.
-3. Pump gallery: machinery, pipes, destructible glass and gauges, a catwalk that opens onto the hall.
-4. Pillar Hall: wade through the water, Lamplighter sentinels sweep searchlight beams through the fog.
-5. The Surge (set piece): destroy the three cores of the Heart pump; the floodgate bursts, the hall floods, you ride the
-   freight lift up through spray and lightning.
-6. Dawn: the storm breaks on the sea wall.
+1. Arrive (0:00): the door at the top of the entry stair. Rain, the pump's slow beat, nobody. One line, then an
+   errand: Pump 9 is failing, go and look. The water stands at the first mark.
+2. Wade (0:20): down the stair and up the hero aisle, 130 m. The water rises a hand's width, slowly. The Lamplighters
+   are the station's own units: one finds you with its beam, says what it knows (the hall is closed, you are not on the
+   roster, the lift is behind you) and goes back to work. Nothing is to be shot.
+3. The turn: thirty meters from the pump, under the last rain shaft, the pump stops. The lamp rows go dark one after
+   another, pump end to door; your own lamp comes on; every unit turns its beam to the outfall; the water draws back
+   from your legs toward it; the rain and the hum sink away to almost nothing.
+4. The burst: the outfall gives way, with the hall's only lightning strike of our own making. A bore, door high, comes
+   down the hall at running pace and takes the units as it reaches them.
+5. The run: back down the dark hall to Lift 2, the only lamps left. The bore keeps twelve meters behind a runner and
+   closes on one who stops. Whoever it catches goes under, comes up and is carried to the lift by the flood: nobody
+   dies and nothing restarts.
+6. The ride and the dawn: the lift climbs the shaft with the water after it, comes out on the sea wall as the storm
+   breaks, and the last line and a card end it.
 
-Enemies, few and memorable: **Lamplighters** (hovering one-eyed maintenance drones with a volumetric searchlight that
-turns red when they see you) and the **Heart** (the colossal pump at the hall's end, the boss and the set piece).
+The older, longer plan (spillway, descent, pump gallery, ten minutes, a weapon, three cores to destroy) is not what is
+built and not what is wanted; `layout.js` still carries its zones as coarse data.
+
+The **Lamplighters** are hovering one-eyed maintenance drones with a volumetric searchlight; the **Heart** is the
+colossal pump at the hall's end, whose outfall the sea comes through.
 
 ## Phases
 
@@ -42,12 +53,13 @@ next phase starts.
 - [x] P1A Skeleton (boot, context, feature registry, capture tool) and level layout data
 - [x] P1B Hero scene, the Pillar Hall: shading + light grid, materials, kit, world build, post, volumetrics, water,
       rain, sky and lightning, GPU instancing (12 agents)
-- [x] P2-lite Game layer in the hall: player, weapon, Lamplighters, audio, HUD, photo mode + X-ray, profiler + auto
-      scaling (7 agents, running beside P1B on disjoint files)
+- [x] P2-lite Game layer in the hall: player, weapon (removed since, D15), Lamplighters, audio, HUD, photo mode +
+      X-ray, profiler + auto scaling (7 agents, running beside P1B on disjoint files)
 - [x] P1C Critic rounds on hall captures (composition, light, believability, artifacts), fixes by file owner
 - [x] P5 Single-file build, README, private publish, follow-up list
 - Deferred to follow-up sessions by the 06:45 stop: P3 the journey's other zones, the director and the Surge set piece;
   destructibles; cloth; the meshlet pipeline.
+- [x] The three minutes (D15 to D19): the flood model, the director, the burst and the bore, the lift ride, the dawn.
 
 ## Decisions
 
@@ -70,8 +82,9 @@ next phase starts.
 - D8 Captures are committed under `captures/` (small PNGs) so the PR and the morning summary can show them.
 - D9 The hero axis is the aisle at x = 7, not x = 0: with five pillar columns the center line is a row of pillars. The
   door, the first rain shaft, the plinth island and the Heart at (7, 9, -84) sit on it. Read `layout.heart.pos`.
-- D10 The lift is near the entry end on the east side, so the Surge is a 140 m run back up the hall with the bore behind
-  you. `layout.gate` carries the surge direction, speed and flood level.
+- D10 The lift is near the entry end on the east side, so the run is back down the hall with the bore behind you.
+  `layout.gate` carries the flood level; the sea comes through the Heart's outfall on the hero axis and not through
+  the off-axis floodgate, because the turn has to happen in front of the player and travel the way they must run.
 - D11 The capture browser needs `--use-gl=angle --use-angle=swiftshader` on top of the WebGPU flags, or the canvas is
   never composited and screenshots read back black. `tools/capture.mjs` has the full list.
 - D12 three's render is not exception-safe in r187 (one throw inside `renderer.render` leaves later frames black);
@@ -83,6 +96,29 @@ next phase starts.
 - D14 On-screen controls and controllers press the same codes as the keyboard (`core/input.js`: `set`, `setStick`,
   `addLook`), each source with its own hands, so no feature knows where an action comes from. `ctx.input.mode` ('keys',
   'touch', 'gamepad') only decides what is on the screen, what the hints name and whether pointer lock matters.
+- D15 **The piece is three minutes with a beginning, a turn and an end, and no gun** (Setting, above). The first build
+  was a hall with a rivet gun, five drones that died in a second and an objective that led to a pump where nothing
+  happened: good to look at, nothing to tell. The weapon, the bolts, health as a number, ammo, the crosshair and the
+  death card are gone, although they were much work, because every one of them said "arcade shooter" over a place that
+  says something else. The trouble is made by water, light and sound. Nothing kills the player: a fail state would
+  restart a set piece that only works once.
+- D16 **The flood is one model, `src/sim/flood.js`, read by everything.** `ctx.u.waterLevel` is the still level;
+  `ctx.u.bore` (x: the front's z on the hero aisle, travelling +z; y: the step it carries; z: the crest; w: 1 while it
+  runs) is the wave; `ctx.u.blackout` (x: lamps with z below this are dead; y: softness; z: radius around the lift that
+  keeps its lamps; w: power of what still burns) is the dark. Shaders use `boreNodes` and `lampPowerNode`; the CPU
+  uses `ctx.flood.levelAt(x, z)`, `behindBore(x, z)` and `lampPowerAt(x, z)`. The lamps are baked into the light grid,
+  so a dead row is the grid's lamp light times `lampPowerNode` at the shaded point, not a second bake; the lenses, the
+  fog halos, the water glints and the indoor environment (a stand-in for lamp reflections, `sky.js`) take the same
+  factor. A new thing that glows with the lamps must take it too, or it stays lit in the dark hall.
+- D17 `src/game/director.js` owns the story and writes those uniforms; it emits `arc {phase, from}` and
+  `cue {name, pos, value}` and nobody else decides what happens when. It inits before the set piece, the audio and
+  the HUD, so nothing it emits at init is heard: a later feature reads `ctx.api.director` (`phase`, `sinceBurst`,
+  `waypoint`, `caught`, `ended`) in its update instead. `?arc=turn|run|ride|dawn` starts at a beat; in capture mode a
+  shot's `beat` (or `?beat=`) poses one for a still.
+- D18 No scripted lightning while the lift is in the shaft: the shaft is open to the sky, and a strike there is a white
+  frame. The burst's own strike is the only one the director makes, and it is one strike (flash safety).
+- D19 `?warp=N` runs N sim steps of 1/30 s for each drawn frame. It exists so that a test can play three minutes on a
+  software adapter (`npm run smoke -- --pass arc`); it is not a speed setting.
 
 ## Contract
 
@@ -101,7 +137,7 @@ src/core/                  context.js, features.js, tiers.js, events.js, rng.js,
 src/render/                renderer.js, shading.js, lightgrid.js, post.js, volumetrics.js, sky.js, instancing.js
 src/world/                 layout.js, shots.js, kit.js, build.js, colliders.js, materials/*.js
 src/sim/                   water.js, particles.js, destruct.js, cloth.js
-src/game/                  player.js, weapon.js, enemies.js, director.js, setpiece.js
+src/game/                  player.js, enemies.js, director.js, setpiece.js
 src/audio/                 audio.js
 src/ui/                    hud.js, stationlog.js, touch.js, diag.js, profiler.js, photomode.js, xray.js
 ```
@@ -156,12 +192,16 @@ ctx.toast(text, level)                  'info' | 'warn' | 'error'
 ```
 
 Shared uniforms `ctx.u` (TSL `uniform()` nodes, created by the skeleton, usable in any shader): `time`, `lightning`
-(0..1 flash), `lightningDir` (vec3), `wetness` (0..1), `waterLevel` (m), `fogDensity`, `exposure`, `surge` (0..1 set
-piece), `playerPos` (vec3), `flashlight` (0|1), `debugView` (int), `xraySplit` (0..1).
+(0..1 flash), `lightningDir` (vec3), `wetness` (0..1), `waterLevel` (m), `bore` and `blackout` (vec4, D16),
+`fogDensity`, `exposure`, `surge` (0..1 swell), `playerPos` (vec3), `flashlight` (0|1), `debugView` (int),
+`xraySplit` (0..1).
 
-Events: `lightning {power, dir}`, `shot {origin, dir}`, `impact {pos, normal, kind, power}`, `explode {pos, power}`,
-`splash {pos, power}`, `break {id, pos}`, `step {pos, surface, speed}`, `caption {text, seconds}`, `player:hurt`,
-`enemy:alert`, `enemy:death`, `zone {name}`, `objective {text}`, `feature:failed {id, error}`.
+Events: `lightning {power, dir}`, `impact {pos, normal, kind, power}`, `explode {pos, power}`,
+`splash {pos, power}`, `break {id, pos}`, `step {pos, surface, speed}`, `caption {text, seconds, speaker}`,
+`player:hurt`, `enemy:alert`, `enemy:death`, `zone {name}`, `objective {text}`, `arc {phase, from}`,
+`cue {name, pos, value}` (pump-stop, row-dark, lamp-on, watch, drawback, hush, groan, burst, strike, caught, surfaced,
+board, wave-hit, top, end), `feature:failed {id, error}`. The payloads of `arc` and `cue` are reused: read them in
+the handler, do not keep them.
 
 API slots (default no-ops exist; the owner replaces them in `init`):
 
@@ -247,6 +287,12 @@ ctx.api.lightgrid.sampleFog(posW)    shading: isotropic irradiance node for the 
 ctx.api.lightgrid.cpuSample(x, y, z) shading: [r, g, b] on the CPU for gameplay and particles
 ctx.api.sky.strike(power)            sky: force a lightning strike now
 ctx.api.world                        build: { root, lampPositions, ... } what was built, for later features
+ctx.api.world.lift.setTopY(y), setCage(on)   build: the deck's height, and the invisible rails that keep a rider on it
+ctx.api.director                     director: { phase, t, sinceBurst, waypoint, liftTopY, caught, ended, skip(name) }
+ctx.api.enemies.watch(pos | null)    enemies: every unit turns its beam to a place, or goes back to its round
+ctx.api.player.setCurrent(x, z)      player: the current that carries a swimmer, m/s
+ctx.api.setpiece.under               setpiece: 0..1, how far the eye is under water (the veil, the audio's muffle)
+ctx.flood.levelAt(x, z), behindBore(x, z), lampPowerAt(x, z)   the flood model on the CPU (D16)
 ```
 
 ### Rules that keep twenty agents from breaking each other
@@ -303,18 +349,18 @@ Each is sized for its own fresh session. Ordered by how much it adds for the own
    adapter could not show (frame times, TRAA ghosting, fog crawl, LOD pops, water sim in motion, pointer lock, audio by
    ear), tune `src/core/tiers.js`, and check HDR output on an OLED. The builders' own estimates put the high tier at 14
    to 21 ms on an M1, over budget; the planar mirror pass (doubles draws) is the first suspect.
-2. **The Surge set piece.** `src/game/setpiece.js` and `director.js` are stubs. The data is ready (`layout.gate`,
-   `layout.lift`, `layout.heart.cores`), the water follows `ctx.u.waterLevel`, the player swims above 1.4 m, and
-   `ctx.u.surge` already drives a hall-wide swell. Build: three Heart cores to destroy, the gate burst, a bore wave, the
-   140 m run, the lift ride.
+2. **The three minutes on real devices.** The arc (D15) was built and judged on a software adapter at 640x360 and
+   never heard. On a phone and a desktop GPU: the pace of the wade (is 130 m too long before the turn), whether the
+   bore reads as water or as snow in motion, the silence before the burst and the burst itself by ear, the swim when
+   caught, the frame rate of the spray sprites on the phone tier, and the dawn's exposure on an OLED.
 3. **Screen-space GI, AO and SSR.** `post.js` has the slot and the tier flags exist, but `ssgi`, `ao` and `ssr` from
    three r187 are not wired in. Also resolve `high.traa` (tier says TRAA, post runs FXAA) and make `tier.planar` a
    number.
-4. **The journey.** Spillway exterior, descent corridors, pump gallery and dawn exist only as coarse zones in
-   `layout.js`. Needs one light grid per zone (the grid covers the hall only), rain boxes for open sky, a water mask
-   beyond the hall, and the director to pace ten minutes.
-5. **Destructibles.** `src/sim/destruct.js` is a stub. Voronoi glass panels and gauges, lamps that can be shot out
-   (needs per-instance hide in the world batches and a cheaper `shadows.refresh`, which today redraws a 4096 map).
+4. **The sea wall.** The dawn is seen from the lift's top stop: the sky, a flat sea and the roof plane. A sea wall to
+   stand on (a parapet, the beacon, the drowned hall's grates below) would give the end a place. The other zones of
+   the old journey are not wanted (D15).
+5. **Things the bore breaks.** `src/sim/destruct.js` is a stub. Glass panels, gauges and lamp heads that the wave
+   takes (needs per-instance hide in the world batches and a cheaper `shadows.refresh`, which today redraws a 4096 map).
 6. **Cloth.** `src/sim/cloth.js` is a stub; the kit's tarp mesh already has a grid sized for a compute Verlet sim.
 7. **Virtual geometry for real.** Today it is per-instance compute frustum culling plus four discrete LODs (59k triangle
    pillars at LOD 0). Try r187's `MeshletDrawingPipeline`, add Hi-Z occlusion, and fix the mirror pass reusing the main
