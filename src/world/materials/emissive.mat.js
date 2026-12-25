@@ -37,6 +37,7 @@ import {
     vec3,
 } from 'three/tsl'
 
+import { lampPowerNode } from '../../sim/flood.js'
 import { makeSurface } from './metal.mat.js'
 
 const TAU = Math.PI * 2
@@ -152,6 +153,10 @@ function lens(ctx, name) {
     } else {
         glow = glow.mul(level)
     }
+
+    // A lamp without power is dark glass (src/sim/flood.js); the last trace is the hot electrode.
+    const power = lampPowerNode(ctx, positionWorld)
+    glow = glow.mul(power.mul(power).mul(0.996).add(0.004))
 
     return makeSurface(ctx, {
         name,

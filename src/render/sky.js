@@ -491,6 +491,7 @@ function domeMaterial(name, colorNode) {
 
 const ENV_OUTDOOR = 1.0
 const ENV_INDOOR = 0.3
+const ENV_DARK = 0.03 // of the indoor environment, what is left in a hall whose lamps are out
 const ENV_FLASH_GAIN = 5 // outdoors the PMREM is baked dark and a flash scales it instead of re-baking
 const ENV_REBAKE_EVERY = [20, 8, 6] // frames between re-bakes while dawn/storm/indoor move, by tier level
 
@@ -563,7 +564,12 @@ function applyEnvironmentIntensity(ctx, flash) {
     const base = ENV_OUTDOOR + (ENV_INDOOR - ENV_OUTDOOR) * indoor
     // Indoors the stand-in is mostly sodium lamps, which a flash must not brighten: there the flash reaches
     // surfaces through the key light and the light grid, and the environment stays as it is.
-    ctx.scene.environmentIntensity = state.enabled ? base * (1 + ENV_FLASH_GAIN * (1 - indoor) * flash) : 0
+    // ... and it goes out with them: where the flood model says the lamps are dead (src/sim/flood.js), a wet
+    // slab must not go on mirroring a lit hall.
+    const eye = ctx.camera.position
+    const power = ctx.flood?.lampPowerAt?.(eye.x, eye.z) ?? 1
+    const lamps = 1 - indoor * (1 - Math.max(ENV_DARK, Math.min(1, power)))
+    ctx.scene.environmentIntensity = state.enabled ? base * lamps * (1 + ENV_FLASH_GAIN * (1 - indoor) * flash) : 0
 }
 
 export const feature = {

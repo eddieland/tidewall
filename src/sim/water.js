@@ -6,7 +6,7 @@
 //      ripple-gradient tile (wind) plus two lattices of procedural rain rings, dense under the ceiling openings.
 //   2. Compute (WebGPU): a heightfield wave equation in a camera-following window of ctx.tier.waterRes cells,
 //      scrolled in whole cells so it never swims, with an obstacle mask rasterized from the layout, seeded rain
-//      drops and a queue of impulses (footsteps, bullets, debris). Ping-pong between two rgba16f storage
+//      drops and a queue of impulses (footsteps, debris). Ping-pong between two rgba16f storage
 //      textures, two substeps a frame, so the surface always samples the same texture with one filtered tap.
 //   3. Shading: fresnel mix of (a) a planar reflection whose lookup is displaced by the true change of the
 //      reflected ray, which is what smears lamps into long vertical streaks, and (b) the scene behind the surface,
@@ -67,6 +67,8 @@ import {
     viewportSharedTexture,
 } from 'three/tsl'
 import * as THREE from 'three/webgpu'
+
+import { BORE_RAMP_M, boreNodes } from './flood.js'
 
 // ---------------------------------------------------------------------------------------------------------------
 // Tunables. Lengths in meters, rates per second.
@@ -531,6 +533,22 @@ export const feature = {
             )
         const breakup = tapA.z.mul(0.6).add(tapB.z.mul(0.4)) // free noise, 0..1, for foam
 
+        // The bore (./flood.js): its face and crest over this pixel, and the torn water it leaves behind.
+        const boreS = boreNodes(ctx, worldXZ.x, worldXZ.y)
+        const boreFace = boreS.face.mul(boreS.face.oneMinus()).mul(4) // 1 half way up the face, 0 at toe and lip
+        const boreWake = smoothstep(0, 3, boreS.behind)
+            .mul(exp(max(boreS.behind, 0).div(-24)))
+            .mul(smoothstep(0.3, 0.7, breakup))
+            .mul(u.bore.w)
+        // Torn, not painted: the lip is mostly white, the face is dark water with streaks of it.
+        const boreTorn = smoothstep(0.3, 0.68, breakup)
+        const boreFoam = saturate(
+            boreS.crest
+                .mul(boreTorn.mul(1.25).add(0.3))
+                .add(boreFace.mul(smoothstep(0.42, 0.8, breakup)).mul(0.85))
+                .add(boreWake.mul(0.7)),
+        ).toVar('waterBoreFoam')
+
         // Procedural rain rings: one expanding ring per lattice cell, on two offset lattices.
         const ringLayer = (cellSize, offset, rate) => {
             const g = worldXZ.div(cellSize).add(offset)
@@ -590,6 +608,8 @@ export const feature = {
             .add(rings)
             .mul(calm)
             .add(simS.zw.mul(1.6))
+            // The face of the bore leans toward +Z, the way it travels; its height falls as z grows.
+            .add(vec2(0, boreFace.mul(u.bore.y.div(BORE_RAMP_M)).mul(-1.5)))
         const slopeV = slope.toVar('waterSlope')
         const nW = normalize(vec3(slopeV.x.negate(), 1, slopeV.y.negate())).toVar('waterNormal')
 
@@ -742,8 +762,15 @@ export const feature = {
             irradiance.mul(0.3).add(ambient.mul(2)).add(stormLight.mul(rainHere).mul(0.4)),
         )
 
+        // White water on the bore is seen by whatever light is left: the lamps it has not reached yet, a flash
+        // anywhere in the hall, and a trace of sky so it is never lost in the dark. The lamp the player carries
+        // lights it through the material's diffuse term below.
+        const boreLit = vec3(0.4, 0.46, 0.46).mul(
+            irradiance.mul(0.8).add(ambient.mul(5)).add(stormLight.mul(0.035)),
+        )
+
         const surface = mix(body, reflection.mul(meniscus), fresnel).add(glints.mul(meniscus))
-        const shaded = mix(surface, foamLit, foam)
+        const shaded = mix(surface, mix(foamLit, boreLit, boreFoam), max(foam, boreFoam))
 
         // ?waterdebug=reflect|normal|fresnel|body|sim|mask|foam shows one term alone (for the X-ray view and tuning).
         const debug = {
@@ -763,8 +790,9 @@ export const feature = {
         material.name = 'water'
         // All of the look is emissive; the standard lobes stay so the few real lights (flashlight, muzzle
         // flashes, the storm key) still put a highlight on the surface. No diffuse: water has none.
-        material.colorNode = vec3(0, 0, 0)
-        material.roughnessNode = float(0.09)
+        // ... except on the bore's foam, which the flashlight and a muzzle of lightning have to find.
+        material.colorNode = vec3(0.19, 0.22, 0.22).mul(boreFoam)
+        material.roughnessNode = mix(float(0.09), float(0.75), boreFoam)
         material.metalnessNode = float(0)
         material.normalNode = transformNormalToView(nW)
         material.emissiveNode = debug ? debug() : shaded
@@ -792,6 +820,8 @@ export const feature = {
                 sin(wz.mul(0.31).sub(wx.mul(0.17)).add(t.mul(1.9))),
             )
             y.addAssign(swell.mul(u.surge.mul(0.12).add(0.004)))
+            // Behind the bore the water stands higher, with the crest on its lip (./flood.js).
+            y.addAssign(boreNodes(ctx, wx, wz).rise)
             return vec3(wx.sub(uMeshPos.x), y, wz.sub(uMeshPos.y))
         })()
 
@@ -849,6 +879,7 @@ export const feature = {
             lampDist: new Float32Array(GLINT_LAMPS),
             lampPick: new Int32Array(GLINT_LAMPS),
             blockers: buildBlockers(layout),
+            lampPowerAt: ctx.flood?.lampPowerAt ?? null, // a lamp that lost its power leaves no glint
             lampSeen: null, // per lamp: eased 1 = its mirror image is in the clear, GLINT_BLOCKED = hidden; -1 = unknown
             maskTimerS: 0,
         })
@@ -1079,7 +1110,7 @@ function pickLamps(s, x, y, z, fx, fz, levelM, dt) {
         const clear = glintBlocked(s.blockers, x, y, z, lamp.pos, levelM) ? GLINT_BLOCKED : 1
         const was = s.lampSeen[li]
         s.lampSeen[li] = was < 0 || !(dt > 0) ? clear : was + (clear - was) * Math.min(1, dt * GLINT_EASE_PER_S)
-        const power = (lamp.intensity ?? 1) * keep * s.lampSeen[li]
+        const power = (lamp.intensity ?? 1) * keep * s.lampSeen[li] * (s.lampPowerAt?.(lamp.pos[0], lamp.pos[2]) ?? 1)
         s.lampPosVecs[k].set(lamp.pos[0], lamp.pos[1], lamp.pos[2], Math.max(lamp.range ?? 20, 1) * 6)
         s.lampColVecs[k].set(c[0] * power, c[1] * power, c[2] * power, 0)
     }

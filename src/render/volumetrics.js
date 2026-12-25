@@ -69,6 +69,8 @@ import {
 } from 'three/tsl'
 import * as THREE from 'three/webgpu'
 
+import { lampPowerNode } from '../sim/flood.js'
+
 const MAX_GRATES = 8
 const MAX_LIGHTS = 8
 const MAX_HALOS = 128
@@ -589,7 +591,9 @@ export const feature = {
                                 const outside = smoothstep(posRadius.w, posRadius.w.mul(2.5), eyeDist)
                                 const weight = edge.mul(edge).mul(outside).mul(through).mul(params.haloGain)
                                 const glow = integral.mul(sigma).mul(weight)
-                                scatter.addAssign(uHaloColor.element(hi).rgb.mul(glow))
+                                // A lamp that lost its power has no halo either (src/sim/flood.js).
+                                const power = lampPowerNode(ctx, posRadius.xyz)
+                                scatter.addAssign(uHaloColor.element(hi).rgb.mul(glow).mul(power))
                             })
                         })
                     })
