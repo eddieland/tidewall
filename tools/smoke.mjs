@@ -281,7 +281,7 @@ function createDriver(page, options, passName) {
     }
 
     /** Walk to a point on the floor plan with W held, re-aiming as it goes. Returns true if it got there. */
-    async function walkTo(x, z, { tolM = 0.5, maxFrames = 400, sprint = true, stride = 30 } = {}) {
+    async function walkTo(x, z, { tolM = 0.5, maxFrames = 400, sprint = true, stride = 30, until = null } = {}) {
         let frames = 0
         let reached = false
         while (frames < maxFrames) {
@@ -295,6 +295,7 @@ function createDriver(page, options, passName) {
                 reached = true
                 break
             }
+            if (until && (await until())) break
             // Stand still to turn: the keys stay down across these calls, and a slow machine renders several
             // frames between two of them.
             await page.keyboard.up('KeyW')
@@ -658,12 +659,17 @@ async function arcPass(driver, options) {
     if (!burst) return
     // Round the island on the hero aisle, up the aisle, then east to the lift. Long strides: the bore does not wait.
     const route = [[7, -30], [1.9, -27], [1.9, -15], [7, -11], [7, lift[2]], [lift[0] - 5, lift[2]], [lift[0], lift[2]]]
-    let reached = true
-    for (const [x, z] of route) {
-        reached = await walkTo(x, z, { tolM: 0.9, maxFrames: 900, stride: 60 })
-        if ((await driver.snapshot()).director?.phase !== 'run') break
-        if (!reached) break
+    // Whoever the bore catches is carried to the lift: then the test lets go of the keys and waits, as it does
+    // when a leg does not arrive.
+    const over = async () => {
+        const now = await driver.snapshot()
+        return now.director?.phase !== 'run' || now.smoke.cues.includes('caught')
     }
+    for (const [x, z] of route) {
+        const reached = await walkTo(x, z, { tolM: 1.2, maxFrames: 900, stride: 60, until: over })
+        if (!reached || (await over())) break
+    }
+    for (let i = 0; i < 40 && (await driver.snapshot()).director?.phase === 'run'; i++) await waitFrames(60)
     await shot('lift')
     const boarded = await check('to the lift', (now, fail) => {
         if (now.director?.phase !== 'ride') fail(`at the lift the phase is "${now.director?.phase}", not "ride"`)

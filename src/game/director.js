@@ -156,6 +156,7 @@ export const feature = {
             boreLeft: false, // it has run the length of the hall and its step is part of the level
             caught: false,
             caughtS: 0,
+            boreAge: 0, // seconds the bore has run
             hitLift: false,
             strikeS: 0,
             liftRestY: lift.travel[0],
@@ -386,10 +387,12 @@ export const feature = {
                 speed = clamp(Math.max(p.velocity.z, 0) + 0.8 * (lead - BORE_GAP_M), BORE_MIN_MPS, BORE_MAX_MPS)
             }
             s.boreZ += speed * dt
+            // Its own clock: the phase's starts again when someone boards the lift, and the wave must not.
+            s.boreAge += dt
             const b = u.bore.value
             b.x = s.boreZ
-            b.y = BORE_STEP_M * smooth(s.t / 1.6)
-            b.z = BORE_CREST_M * smooth(s.t / 0.9)
+            b.y = BORE_STEP_M * smooth(s.boreAge / 1.6)
+            b.z = BORE_CREST_M * smooth(s.boreAge / 0.9)
             b.w = 1
             // The lamps short out as the water takes them, just behind the crest; the lift's hold.
             const k = u.blackout.value
@@ -494,7 +497,7 @@ export const feature = {
             const top = lift.travel[1]
             u.surge.value = Math.min(1, u.surge.value + dt / 1.2)
             // No strikes of our own here: the shaft is open to the sky, and a flash in it is the whole frame.
-            if (s.boreOn) advanceBore(dt, true)
+            floodShaft(dt)
 
             if (!s.liftAtTop) {
                 // Up to speed in a second and a half, and it slows into the top stop.
@@ -511,19 +514,28 @@ export const feature = {
                     enter('dawn')
                 }
             }
-            // The water comes up the shaft after the deck, and gives up half way.
-            if (!s.boreOn) {
-                const target = Math.min(s.liftTopY - CHASE_GAP_M, FLOOD_TOP_M)
-                if (target > s.level) s.level = Math.min(target, s.level + CHASE_MPS * dt)
-            }
             if (s.liftTopY > DAWN_FROM_Y) s.dawnT += dt
+        }
+
+        /**
+         * The bore runs on to the door, and from the moment it has reached the lift the water comes up the shaft
+         * after the deck, and gives up half way. Someone who was aboard early sees it arrive from above.
+         */
+        function floodShaft(dt) {
+            if (s.boreOn) advanceBore(dt, true)
+            if (s.boreOn && !s.hitLift) return
+            const step = s.boreOn ? u.bore.value.y : 0
+            const target = Math.min(s.liftTopY - CHASE_GAP_M, FLOOD_TOP_M) - step
+            if (target > s.level) s.level = Math.min(target, s.level + CHASE_MPS * dt)
         }
 
         function updateDawn(dt) {
             s.dawnT += dt
+            floodShaft(dt)
             if (s.cue === 0 && s.t > 2.2) {
                 s.cue = 1
                 say(LINES.top, 7)
+                u.flashlight.value = 0 // daylight: the lamp has done its work
                 // The one thing left to find is where the light comes from.
                 const sun = ctx.api.sky?.dawnDir
                 const p = player()
