@@ -1,4 +1,4 @@
-// Hero shots for capture and photo mode: { name, pos, look, fov, t, note }.
+// Hero shots for capture and photo mode: { name, pos, look, fov, t, note }, and `beat` for a posed moment.
 // `fov` is vertical, in degrees, on a 16:9 frame. `t` is sim seconds (ctx.time.t) at which to take the frame.
 // The hall's rule (research/art-direction.md): one-point perspective down the hero aisle at x = 7, three depth
 // layers, a scale cue in every wide, a reflection under every lamp, and most of the frame left dark.
@@ -168,6 +168,75 @@ export const shots = [
             'island under its shaft at mid distance, the red of the Heart far left. This is the view the surge ' +
             'arrives in.',
     },
+    // --- The three minutes (src/game/director.js). `beat` poses the hall: dark, burst, bore, ride or dawn. ---
+    {
+        name: 'turn-dark',
+        zone: 'hall',
+        beat: 'dark',
+        pos: [7, 0.2 + EYE, -50],
+        look: [7, 6.5, -84],
+        fov: 58.7,
+        t: 6,
+        note:
+            'THE SECOND BEFORE. Thirty meters from the pump, which has stopped: every lamp in the hall is out, ' +
+            'the water has run back and stands at the ankles, the storm comes down the last shaft in front of ' +
+            'the black mouth of the pump, the cores are three red embers, and the Lamplighters hold pale beams ' +
+            'on it. Lit by the shaft and by the lamp in your hand, and by nothing else.',
+    },
+    {
+        name: 'turn-burst',
+        zone: 'hall',
+        beat: 'burst',
+        pos: [7, 0.2 + EYE, -50],
+        look: [7, 6.5, -84],
+        fov: 58.7,
+        t: 6,
+        note:
+            'THE OUTFALL GIVES WAY, a second and a third in: the vanes are gone from the ring, a jet of white ' +
+            'water stands out of the mouth of the pump in the lightning, the bore is a pale line across the ' +
+            'whole width of the hall under it. The one frame the piece is for.',
+    },
+    {
+        name: 'run-bore',
+        zone: 'hall',
+        beat: 'bore',
+        boreZ: 16,
+        pos: [21, 0.25 + EYE, 31],
+        look: [7, 2.4, 6],
+        fov: 68,
+        t: 6,
+        note:
+            'Over the shoulder on the run to the lift: the bore fifteen meters behind, a lit wall of foam and ' +
+            'spray as high as a door coming out of a hall that is black behind it, the lamps overhead still ' +
+            'burning for another second. Fails if the wave does not read as higher than a person.',
+    },
+    {
+        name: 'ride-up',
+        zone: 'hall',
+        beat: 'ride',
+        liftTopY: 11,
+        pos: [33, 11 + EYE, 43.5],
+        look: [8, 3, 4],
+        fov: 68,
+        t: 6,
+        note:
+            'On the lift, ten meters up and climbing: the cage rail across the bottom of the frame, the hall ' +
+            'below filled with moving black water to the capitals of the pillars, the last lamps around the ' +
+            'shaft, rain coming down through the opening overhead.',
+    },
+    {
+        name: 'dawn',
+        zone: 'roof',
+        beat: 'dawn',
+        pos: [34.2, 25 + EYE, 42.4],
+        look: [34.2 - 42, 25 + EYE + 5, 42.4 + 90],
+        fov: 58.7,
+        t: 6,
+        note:
+            'THE END. Out through the roof on the lift: the storm breaking over the sea, first light low on the ' +
+            'horizon, the roof of the hall wet underfoot. After three minutes of sodium and black, a frame with ' +
+            'a sky in it.',
+    },
 ]
 
 export function shotByName(name) {
@@ -184,7 +253,7 @@ export function validateShots() {
         names.add(s.name)
         const hit = pointBlocked(s.pos)
         if (hit) problems.push(`shot ${s.name}: the camera is inside ${hit.id}`)
-        for (let i = 0; i < 3; i++) {
+        for (let i = 0; i < 3 && s.zone === 'hall'; i++) {
             const outside = s.pos[i] <= min[i] || s.pos[i] >= max[i]
             if (outside) problems.push(`shot ${s.name}: the camera is outside the hall`)
         }
