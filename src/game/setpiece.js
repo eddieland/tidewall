@@ -48,6 +48,7 @@ const SPRAY_COUNT = [56, 110, 170]
 const PHONE_SCALE = 0.7
 const JET_FULL_S = 9 // the jet runs at full strength this long, then eases as the hall fills
 const JET_EASE_S = 14
+const WARM_FRAMES = 240 // sim steps the sprites are drawn for before the burst, dead, to have their pipeline built
 const VEIL_COLOR = 'radial-gradient(ellipse at 50% 35%, rgba(22,64,66,0.78), rgba(3,14,18,0.96))'
 
 let S = null
@@ -222,7 +223,9 @@ export const feature = {
         mesh.receiveShadow = false
         mesh.renderOrder = 19
         mesh.matrixAutoUpdate = false
-        mesh.visible = false
+        // Drawn (with nothing to show: every sprite is dead before the burst) through the first frames, so that
+        // its pipeline is built while the title card is up and not on the frame the outfall gives way.
+        mesh.visible = true
         const group = new THREE.Group()
         group.name = 'setpiece'
         group.add(mesh)
@@ -233,8 +236,11 @@ export const feature = {
         if (!ctx.capture && typeof document !== 'undefined') {
             veil = document.createElement('div')
             veil.id = 'tw-veil'
-            veil.style.cssText = `position:fixed;inset:0;pointer-events:none;z-index:3;opacity:0;background:${VEIL_COLOR};will-change:opacity`
-            document.body.appendChild(veil)
+            veil.style.cssText = `position:fixed;inset:0;pointer-events:none;display:none;opacity:0;background:${VEIL_COLOR}`
+            // Straight after the canvas: over the picture, under the HUD, the pause panel and the thumbs.
+            const view = ctx.renderer?.domElement
+            if (view?.parentNode) view.after(veil)
+            else document.body.appendChild(veil)
         }
 
         const s = {
@@ -244,6 +250,7 @@ export const feature = {
             uBurst,
             uJet,
             burstAt: -1,
+            warm: true,
             burst: null,
             under: 0,
             veil,
@@ -294,6 +301,10 @@ export const feature = {
         if (s.burstAt < 0) {
             const already = ctx.api.director?.sinceBurst ?? -1
             if (already >= 0) s.burst(already)
+            else if (s.warm && ctx.time.frame > WARM_FRAMES) {
+                s.warm = false
+                s.mesh.visible = false
+            }
         }
         if (s.burstAt >= 0) {
             const since = ctx.time.t - s.burstAt
@@ -318,6 +329,7 @@ export const feature = {
         if (s.veil) {
             const shown = Math.round(s.under * 50) / 50
             if (shown !== s.veilShown) {
+                if (shown === 0 || s.veilShown <= 0) s.veil.style.display = shown === 0 ? 'none' : 'block'
                 s.veilShown = shown
                 s.veil.style.opacity = String(shown)
             }
