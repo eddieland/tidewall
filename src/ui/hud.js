@@ -652,6 +652,8 @@ export const feature = {
             wayTarget: null,
             wayEdge: false,
             ended: false,
+            viewW: 0,
+            viewH: 0,
             everLocked: false,
             relockShown: false,
             lastAlertRealS: -10,
@@ -668,6 +670,9 @@ export const feature = {
         }
 
         on('objective', (payload) => setObjective(s, typeof payload === 'string' ? payload : payload?.text))
+        on('resize', () => {
+            s.viewW = 0
+        })
         on('caption', (payload) => {
             if (typeof payload === 'string') pushCaption(s, payload, 0, '')
             else if (payload) pushCaption(s, payload.text, payload.seconds, payload.speaker)
@@ -1046,8 +1051,13 @@ function waypoint(s) {
     const edge = behind || Math.abs(nx) > limit || Math.abs(ny) > limit
     nx = Math.min(limit, Math.max(-limit, nx))
     ny = Math.min(limit, Math.max(-limit * 0.8, ny))
-    const width = dom.root.clientWidth
-    const height = dom.root.clientHeight
+    // Measured again only after the window has changed: a layout read on every frame is not free.
+    if (s.viewW === 0) {
+        s.viewW = dom.root.clientWidth
+        s.viewH = dom.root.clientHeight
+    }
+    const width = s.viewW
+    const height = s.viewH
     const px = Math.round(((nx * 0.5 + 0.5) * width) / 4) * 4
     const py = Math.round(((0.5 - ny * 0.5) * height) / 4) * 4
     if (px !== s.wayX || py !== s.wayY) {

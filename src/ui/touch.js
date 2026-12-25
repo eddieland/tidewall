@@ -66,6 +66,8 @@ const STYLE = `
 #tw-touch .stick i { width: 42%; height: 42%; border-radius: 50%; background: rgba(169, 236, 246, 0.65); }
 #tw-touch .pause { top: var(--t); right: var(--r); width: max(44px, calc(var(--u) * 0.8)); height: max(44px, calc(var(--u) * 0.8)); border-radius: 10px; }
 #tw-touch .pause i { width: 4px; height: 16px; margin: 0 3px; background: currentColor; }
+/* The closing card: only looking around is left, and the card has its own button. */
+#tw-touch.ended .b:not(.pause), #tw-touch.ended .stick { display: none; }
 #tw-touch[data-set='play'] .b[data-in='photo'], #tw-touch[data-set='photo'] .b[data-in='play'] { display: none; }
 `
 
@@ -303,7 +305,7 @@ export const feature = {
 
     async init(ctx) {
         if (ctx.capture) return
-        T = { ctx, dom: build(ctx), jobs: new Map(), shown: false, set: '', unit: 60, pinch: 0, enabled: true, awake: false, wakeLock: null }
+        T = { ctx, dom: build(ctx), jobs: new Map(), shown: false, set: '', ended: false, unit: 60, pinch: 0, enabled: true, awake: false, wakeLock: null }
         const { root } = T.dom
         root.addEventListener('pointerdown', onDown)
         root.addEventListener('pointermove', onMove)
@@ -341,6 +343,12 @@ export const feature = {
         const playing = !hud || hud.visible === false || (hud.entered && !hud.paused)
         const show = T.enabled && ctx.input.mode === 'touch' && (photo || playing)
         const set = photo ? 'photo' : 'play'
+        const ended = ctx.api.director?.ended === true && !photo
+        if (ended !== T.ended) {
+            T.ended = ended
+            if (ended) releaseAll()
+            T.dom.root.classList.toggle('ended', ended)
+        }
         stayAwake((playing || photo) && ctx.input.mode !== 'keys')
         if (show === T.shown && set === T.set) return
         // Whatever was held belongs to the screen that is going away.
