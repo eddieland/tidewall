@@ -1026,7 +1026,9 @@ function waypoint(s) {
     const camera = ctx.camera
     const v = camera.matrixWorldInverse.elements
     const p = camera.projectionMatrix.elements
-    const [x, y, z] = target.pos
+    const x = target.pos[0]
+    const y = target.pos[1]
+    const z = target.pos[2]
     const vx = v[0] * x + v[4] * y + v[8] * z + v[12]
     const vy = v[1] * x + v[5] * y + v[9] * z + v[13]
     const vz = v[2] * x + v[6] * y + v[10] * z + v[14]

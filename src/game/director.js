@@ -125,6 +125,10 @@ export const feature = {
         const heart = layout.heart.pos
         const lift = layout.lift
         const liftHalf = [lift.size[0] / 2, lift.size[2] / 2]
+        // High enough to float someone off the entry landing at the stair's top and over its handrail: a swimmer's
+        // feet hang a meter and a half under the surface.
+        const railM = layout.rails?.[0]?.height ?? 1.1
+        const floodHallM = Math.max(layout.gate?.floodLevel ?? 7.5, (layout.spawn?.pos?.[1] ?? 6) + railM + 1.9)
         // The aisles run along z between the pillar columns; the lift stands in a cross aisle between two rows.
         const columns = [...new Set((layout.pillars ?? []).map((pillar) => pillar.pos[0]))].sort((a, b) => a - b)
         const pitch = columns.length > 1 ? columns[1] - columns[0] : 14
@@ -277,6 +281,7 @@ export const feature = {
             s.objective.text = ''
             ctx.events.emit('objective', s.objective)
             ctx.api.world?.lift?.setCage?.(true, p ? p.position.y + 2.4 : 0)
+            s.liftPos.y = s.liftTopY
             emitCue('board', s.liftPos)
         }
 
@@ -428,7 +433,7 @@ export const feature = {
             if (s.strikeS > STRIKE_EVERY_S) strike(0.75)
 
             if (s.boreOn) advanceBore(dt, s.caught)
-            else if (s.boreLeft) s.level = Math.min(layout.gate?.floodLevel ?? 7.5, s.level + FLOOD_IDLE_MPS * dt)
+            else if (s.boreLeft) s.level = Math.min(floodHallM, s.level + FLOOD_IDLE_MPS * dt)
 
             if (p && s.boreOn && !s.caught) {
                 const behind = ctx.flood.behindBore(p.position.x, p.position.z)
@@ -445,6 +450,12 @@ export const feature = {
                     p.impulse((dx / d) * 5, 1.5, Math.max(dz / d, 0.4) * 8)
                     p.shake(0.9)
                 }
+            }
+            // Someone who stayed up on the landing is not caught, but the hall fills under them: once they float,
+            // the flood has them too. Everybody gets to the lift.
+            if (p && !s.caught && s.boreLeft && p.swimming) {
+                s.caught = true
+                s.caughtS = CAUGHT_UNDER_S
             }
             if (p && s.caught) {
                 const before = s.caughtS
