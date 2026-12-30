@@ -11,22 +11,22 @@ under "Follow-ups" what comes next, ordered by how much it adds for him.
 
 ## Commands
 
-npm, and the Node in `.nvmrc`. `verify`, capture, smoke and phone need Playwright's Chromium
-(`npx playwright install chromium`).
+pnpm, and the Node in `.nvmrc`. `verify`, capture, smoke and phone need Playwright's Chromium
+(`pnpm exec playwright install chromium`).
 
 ```sh
-npm install
-npm run dev                                # Vite's dev server; open the URL it prints
-npm run verify                             # build, audio check, station log tests: the gate, as CI runs it
-npm run capture -- --shot hall-entry --size 640x360 --out captures/dev/me   # one shot; without --shot, all of them
-npm run smoke -- --pass low                # plays the hall with real input events; minutes, so in the background
-npm run phone -- --group layout            # as a phone; also hands, failures (graphics broken on purpose), hall
+pnpm install
+pnpm dev                                   # Vite's dev server; open the URL it prints
+pnpm verify                                # build, audio check, station log tests: the gate, as CI runs it
+pnpm capture --shot hall-entry --size 640x360 --out captures/dev/me   # one shot; without --shot, all of them
+pnpm smoke --pass low                      # plays the hall with real input events; minutes, so in the background
+pnpm phone --group layout                  # as a phone; also hands, failures (graphics broken on purpose), hall
 node src/dev/player-test.mjs               # the walking body; profiler-scaler-test.mjs is the automatic scaler
 node src/audio/check.mjs seaburst          # one sound of the audio check
-npm run build:single                       # dist/tidewall.html, the self-contained file
+pnpm build:single                          # dist/tidewall.html, the self-contained file
 ```
 
-`npm run verify` never opens the page: it does not catch a shader that fails to compile. After a visual or shader change
+`pnpm verify` never opens the page: it does not catch a shader that fails to compile. After a visual or shader change
 run the capture and open the PNG. It fails on a console error, a failed feature or a blank frame. Everything runs on a
 software adapter, which proves what is drawn, never how fast, and picks the `low` tier unless you pass `--tier high`.
 Run one capture at a time, with `--out captures/dev/...` (ignored by git): without it, it overwrites the committed
@@ -44,7 +44,7 @@ frames in `captures/`.
   to a player, or leaves it out with `null`; an entry can be written before its pull request merges. The commits from
   before there were pull requests are named there by their short hash. No hash is ever shown. Vercel clones only the last
   commits, so the build fetches the rest, which works because this repository is public. A build with no git has no log.
-- Run `npm run verify` before every push. Say in the pull request what changed, how you checked it and what you could
+- Run `pnpm verify` before every push. Say in the pull request what changed, how you checked it and what you could
   not check (no real GPU has run this, and nobody has heard it).
 - Open it as a draft. A fresh reviewer (an agent that did not write it) reads the diff, and its findings are settled,
   before it merges. Leave merging to Eddie unless he says otherwise.

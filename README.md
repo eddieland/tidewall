@@ -21,15 +21,15 @@ Chrome or Edge with WebGPU is recommended. Without WebGPU the demo falls back to
 (no compute: analytic water, stateless rain, no burst particles).
 
 ```sh
-npm install
-npm run dev            # Vite dev server, then open the printed URL
-npm run build          # static folder in dist/ (index.html and one script)
-npm run build:single   # the same, plus dist/tidewall.html: one self-contained file, about 1.4 MB
+pnpm install
+pnpm dev               # Vite dev server, then open the printed URL
+pnpm build             # static folder in dist/ (index.html and one script)
+pnpm build:single      # the same, plus dist/tidewall.html: one self-contained file, about 1.4 MB
 ```
 
 `dist/tidewall.html` makes no requests. Serve it from any local static server, under any name and path, for example
-`npx vite preview` or `python3 -m http.server` in `dist/`. `node tools/build-single.mjs --verify` builds it and then
-opens it in headless Chromium from two different paths and fails if a feature failed or the page asked for anything
+`pnpm exec vite preview` or `python3 -m http.server` in `dist/`. `node tools/build-single.mjs --verify` builds it and
+then opens it in headless Chromium from two different paths and fails if a feature failed or the page asked for anything
 else. Opened straight from disk (`file://`) it also booted on WebGPU in headless Chromium; a desktop browser may be
 stricter, so a local server is the safe way.
 
@@ -311,7 +311,7 @@ From `src/core/tiers.js`. The targets are intentions: none of these machines has
 
 There is no GPU on the machine this was built on. Every check ran in headless Chromium with `--enable-unsafe-webgpu` on
 the SwiftShader software adapter, which gives a real WebGPU device (compute, storage buffers, timestamp queries) on the
-CPU. `tools/capture.mjs` (`npm run capture`) opens each shot in capture mode, waits for `window.__captureReady`, writes
+CPU. `tools/capture.mjs` (`pnpm capture`) opens each shot in capture mode, waits for `window.__captureReady`, writes
 a PNG and fails on a console error or warning, a failed feature, a GPU validation error, a render exception or a blank
 frame. That proves the shaders compile and shows what is drawn. It says nothing about speed.
 
@@ -323,7 +323,7 @@ The single-file build was checked with `node tools/build-single.mjs --verify`: `
 and a renamed copy served from another folder both booted on software WebGPU with 21 of 21 features ok, no console
 errors, no GPU errors and exactly one request (the file itself).
 
-`tools/phone.mjs` (`npm run phone`) opens the page as a phone in headless Chromium, on both backends, and breaks it on
+`tools/phone.mjs` (`pnpm phone`) opens the page as a phone in headless Chromium, on both backends, and breaks it on
 purpose: no WebGPU, no graphics at all, a WebGPU that never answers, a lost device, an empty picture, a post chain that
 throws, a page left while it loads. `--group hands` plays with several fingers at once and with a made-up controller,
 `--group layout` checks that every button has its place on a small iPhone, a large one and an Android phone, both ways
@@ -343,7 +343,7 @@ Not verified:
 - **HDR output has never been seen.** The extended-range canvas path and the display-peak curve are written from the
   specification and compile; nobody has looked at them on an HDR display.
 - **Nobody has played the three minutes at speed.** They were played on the software adapter at a few frames a second
-  (`npm run smoke -- --pass arc`, and by hand with `?warp`), which proves that every beat happens and shows what each
+  (`pnpm smoke --pass arc`, and by hand with `?warp`), which proves that every beat happens and shows what each
   looks like, not how it feels: the pace of the wade, whether the bore reads as water in motion, whether the run is
   tense or only dark.
 - **Pointer lock and real input are untested.** Headless captures pin the camera. Mouse look, the feel of the
