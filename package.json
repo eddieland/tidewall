@@ -4,6 +4,7 @@
   "private": true,
   "description": "A first-person WebGPU tech demo in three.js: a flooded concrete cistern under a sea wall, at night, in a typhoon.",
   "type": "module",
+  "packageManager": "pnpm@12.31.0+sha512.90cdfee8c65ef9820815252693b0ca14d16bb15283fb5729d82b37dc33c46f69a0dc2539c0cca8a7f737a5a1e20a351d630611ce0809504f824daa7e36f4b9d0",
   "scripts": {
     "dev": "vite",
     "build": "vite build",
@@ -14,7 +15,7 @@
     "phone": "node tools/phone.mjs",
     "check:audio": "node src/audio/check.mjs",
     "check:changelog": "node --test tools/changelog-test.mjs",
-    "verify": "npm run build && npm run check:audio && npm run check:changelog"
+    "verify": "pnpm build && pnpm check:audio && pnpm check:changelog"
   },
   "dependencies": {
     "three": "0.187.0"

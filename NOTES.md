@@ -121,7 +121,7 @@ next phase starts.
   to the sky: a strike there is a white frame. The sky's own storm is not held back there. The burst's pooled light
   rises over 50 ms (`lights.flash(..., rise)`).
 - D19 `?warp=N` runs N sim steps of 1/30 s for each drawn frame. It exists so that a test can play three minutes on a
-  software adapter (`npm run smoke -- --pass arc`); it is not a speed setting.
+  software adapter (`pnpm smoke --pass arc`); it is not a speed setting.
 - D20 Everybody reaches the end, wherever they stood. During the run the lift comes to the player: up to the gallery
   stop for someone dry on the catwalks, down to the floor for anyone else, and never down on somebody under it. The
   flood carries whoever floats (caught by the bore, or floated off the landing once the hall has filled) down an
@@ -322,8 +322,8 @@ ctx.flood.levelAt(x, z), behindBore(x, z), lampPowerAt(x, z)   the flood model o
 ## Verify
 
 ```sh
-npm run capture -- --shot hall-entry --only world,shading,post --size 640x360   # one shot, some features
-npm run capture                                                                  # every shot, all features
+pnpm capture --shot hall-entry --only world,shading,post --size 640x360   # one shot, some features
+pnpm capture                                                              # every shot, all features
 ```
 
 The tool starts its own Vite server on a free port, opens the page in headless Chromium on software WebGPU, waits for
